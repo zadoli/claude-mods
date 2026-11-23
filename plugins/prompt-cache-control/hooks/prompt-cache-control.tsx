@@ -689,7 +689,7 @@ export const register: Register = (on, options) => {
     observed = undefined
     setting = await readSetting($)
     idle = await readIdleCompact($).catch(() => undefined)
-    if (idle?.on) $.ui.log(`prompt-cache-control: Claude Code's idle compaction is ${idle.text}: it compacts ~54m into an idle stretch whatever keepwarm does, so keepwarm's 50m ping on such a conversation is wasted. "idleCompaction": false in settings.json turns it off.`)
+    if (idle?.on) $.ui.log(`prompt-cache-control: Claude Code's idle compaction is ${idle.text}: it compacts a big conversation after a long idle stretch whatever keepwarm does, so keepwarm's pings on such a conversation may be wasted. "idleCompaction": false in settings.json turns it off.`)
     const usage = await $.session.usage().catch(() => undefined)
     sessionStartedAt = usage?.startedAt ?? 0
     const limits = usage?.rateLimits ?? []

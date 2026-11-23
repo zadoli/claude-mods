@@ -585,6 +585,14 @@ describe('idle compaction', () => {
     expect(idleCompactState({ ...base, autoCompact: false }).on).toBe(false)
     expect(idleCompactState({ ...base, disableEnv: '1' }).on).toBe(false)
   })
+
+  test('compact_on_return is rolled out too, so the setting that turns it off is the reason shown', () => {
+    const ret = { flagMode: 'compact_on_return', idleSetting: undefined, autoCompact: undefined, disableEnv: undefined, minEnv: undefined }
+    expect(idleCompactState(ret)).toMatchObject({ on: true, text: expect.stringMatching(/on return/) })
+    expect(idleCompactState({ ...ret, idleSetting: false }).text).toBe('off (idleCompaction: false)')
+    expect(idleCompactState({ ...ret, flagMode: 'off' }).text).toBe('off (not rolled out)')
+    expect(idleCompactState({ ...ret, flagMode: 'something_new' }).text).toMatch(/unknown.*something_new/)
+  })
 })
 
 describe('cold writes', () => {

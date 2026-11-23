@@ -4,6 +4,10 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.12.1 — 2026-11-23
+- Idle compaction: the newer `compact_on_return` flag mode counts as rolled out, so the pane shows the real reason it is off (`off (idleCompaction: false)`) or `ON (on return)`, not `off (not rolled out)`. An unknown flag mode shows as `unknown (flag mode …)`.
+- The idle-compaction warning no longer claims a fixed ~54-minute delay.
+
 ### 0.12.0 — 2026-10-29
 - On the desktop app the band's `details` button is a 📊 icon and the `/cache` pane's `settings` button a ⚙; the terminal keeps the words.
 - The band's buttons sit at the end of the row, and the band no longer repeats the cache lifetime (`1h`); the `/cache` pane shows it.

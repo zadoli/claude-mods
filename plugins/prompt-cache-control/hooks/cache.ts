@@ -391,21 +391,27 @@ export function guardVerdict(g: { mode: GuardMode; coldAt: number | undefined; t
 /**
  * Claude Code's idle compaction (2.1.299): about 54 minutes into a 1h cache it
  * compacts a conversation of `minTokens` or more. A remote flag
- * (`tengu_sunny_locket.mode` in ~/.claude.json's cachedGrowthBookFeatures)
- * turns it on; `idleCompaction: false`, `autoCompactEnabled: false` or
+ * (`tengu_sunny_locket.mode` in ~/.claude.json's cachedGrowthBookFeatures:
+ * `compact`, or later `compact_on_return`) turns it on; `idleCompaction: false`, `autoCompactEnabled: false` or
  * DISABLE_AUTO_COMPACT turn it off. Our keepwarm pings do not reset its timer
  * (they are auxiliary requests), so with it on a ping at 50m is paid for nothing.
  */
+/** flag modes that roll idle compaction out: `compact` (2.1.299), `compact_on_return` (later), `log` (dry run) */
+const IDLE_COMPACT_MODES = ['compact', 'compact_on_return', 'log']
+
 export function idleCompactState(i: { flagMode: unknown; idleSetting: unknown; autoCompact: unknown; disableEnv: string | undefined; minEnv: string | undefined }): { on: boolean; text: string; minTokens: number } {
   const n = Number(i.minEnv)
   const minTokens = Number.isFinite(n) && n > 0 ? Math.max(100_000, n) : 200_000
   const off = (text: string) => ({ on: false, text, minTokens })
-  if (i.flagMode !== 'compact' && i.flagMode !== 'log') return off(i.flagMode === undefined ? 'unknown (no flag cached)' : 'off (not rolled out)')
+  if (i.flagMode === undefined) return off('unknown (no flag cached)')
+  if (i.flagMode === 'off' || i.flagMode === false || i.flagMode === null) return off('off (not rolled out)')
+  if (!IDLE_COMPACT_MODES.includes(i.flagMode as string)) return off(`unknown (flag mode ${JSON.stringify(i.flagMode)})`)
   if (i.idleSetting === false) return off('off (idleCompaction: false)')
   if (i.autoCompact === false) return off('off (autoCompactEnabled: false)')
   if (isOn(i.disableEnv)) return off('off (DISABLE_AUTO_COMPACT)')
   if (i.flagMode === 'log') return off('dry run (flag mode log)')
-  return { on: true, text: `ON at ${fmtTokens(minTokens)}+ tokens on a 1h cache`, minTokens }
+  const when = i.flagMode === 'compact_on_return' ? ' (on return)' : ''
+  return { on: true, text: `ON${when} at ${fmtTokens(minTokens)}+ tokens on a 1h cache`, minTokens }
 }
 
 /** a request re-wrote the prefix: the guard let a cold send through, or it wrote half a 20k+ previous prompt or more (from cache-tax) */
