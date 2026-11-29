@@ -1222,11 +1222,17 @@ export const register: Register = (on, options) => {
         return next(e)
       }
       if (pick === GUARD_CLEAR) {
-        // queued: runs once the session is idle, then the message goes to the fresh conversation
-        void $.command
-          .run({ command: 'clear' })
-          .then(() => $.prompt.submit({ text, asUser: true }))
-          .catch(err => $.ui.log(`prompt-cache-control: /clear then send failed (${String(err)}); your message was: ${text}`))
+        // not from inside this hook: command.run refuses a call the held prompt.submit would wait on.
+        // A timer runs it after the drop: /clear, then the message goes to the fresh conversation.
+        $.clock.after(300, () => {
+          void (async () => {
+            // the terminal keeps a dropped prompt in the box: empty it, or it would be sent twice
+            const box = await $.prompt.read()
+            if (box.text.trim() === text.trim()) await $.prompt.fill({ text: '' }).catch(() => undefined)
+            await $.command.run({ command: 'clear' })
+            await $.prompt.submit({ text, asUser: true })
+          })().catch(err => $.ui.log(`prompt-cache-control: /clear then send failed (${String(err)}); your message was: ${text}`))
+        })
         return { drop: 'prompt-cache-control: /clear first, then your message goes to the fresh conversation.' }
       }
       if (pick === undefined) {

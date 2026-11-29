@@ -4,6 +4,9 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.13.1 — 2026-11-29
+- The guard's */clear, then send* now works: 0.13.0 ran `/clear` from inside the `prompt.submit` hook, which Claude Code refuses (the command would wait on the turn the hook holds), so the message was dropped and nothing followed. It now runs from a timer after the drop, and empties the terminal's prompt box first, so the message is not sent twice.
+
 ### 0.13.0 — 2026-11-29
 - The cold-cache guard asks by default (`guard: ask`): a message to a big cold cache shows its price and offers *Send anyway*, */clear, then send* (the message goes to the fresh conversation, without pasted images) or *Cancel*. The question is Claude Code's own dialog, so it also reaches the Remote Control apps (desktop, web, Android), where the band and the log lines do not. Unanswered, it refuses once as `refuse` did; `refuse`, `warn` and `off` work as before; the settings pane's guard button steps ask → refuse → warn → off.
 
