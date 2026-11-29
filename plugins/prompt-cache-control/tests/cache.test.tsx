@@ -566,6 +566,9 @@ describe('the cold-cache guard', () => {
     expect(guardVerdict({ ...big, mode: 'refuse', ackedAt: 0 })).toBe('drop')
     expect(guardVerdict({ ...big, mode: 'refuse', ackedAt: T0 - 1 })).toBe('resend')
     expect(guardVerdict({ ...big, mode: 'warn', ackedAt: 0 })).toBe('warn')
+    expect(guardVerdict({ ...big, mode: 'ask', ackedAt: 0 })).toBe('ask')
+    expect(guardVerdict({ ...big, mode: 'ask', ackedAt: T0 - 1 })).toBe('resend')
+    expect(guardVerdict({ ...big, tokens: 81_000, mode: 'ask', ackedAt: 0 })).toBe('pass')
     expect(guardVerdict({ ...big, mode: 'off', ackedAt: 0 })).toBe('pass')
     expect(guardVerdict({ ...big, coldAt: undefined, mode: 'refuse', ackedAt: 0 })).toBe('pass')
     expect(guardVerdict({ ...big, tokens: 81_000, mode: 'refuse', ackedAt: 0 })).toBe('pass')
@@ -668,7 +671,7 @@ describe('plan window estimate (experimental)', () => {
 
 describe('settings toggles', () => {
   test('the options give the defaults, as each option reads them', () => {
-    expect(togglesOf({})).toEqual({ band: true, breakdown: true, status: false, limit: true, toast: true, autoKeepwarm: false, guard: 'refuse' })
+    expect(togglesOf({})).toEqual({ band: true, breakdown: true, status: false, limit: true, toast: true, autoKeepwarm: false, guard: 'ask' })
     expect(togglesOf({ band: false, status: true, guard: 'warn' })).toMatchObject({ band: false, status: true, guard: 'warn' })
   })
 
@@ -676,13 +679,14 @@ describe('settings toggles', () => {
     const base = togglesOf({})
     expect(mergeToggles(base, undefined)).toEqual(base)
     expect(mergeToggles(base, { band: false, limit: 'no', guard: 'off', extra: 1 })).toEqual({ ...base, band: false, guard: 'off' })
-    expect(mergeToggles(base, { guard: 'loud' }).guard).toBe('refuse')
+    expect(mergeToggles(base, { guard: 'loud' }).guard).toBe(base.guard)
   })
 
   test('the guard button steps refuse, warn, off and round', () => {
     expect(nextGuard('refuse')).toBe('warn')
     expect(nextGuard('warn')).toBe('off')
-    expect(nextGuard('off')).toBe('refuse')
+    expect(nextGuard('off')).toBe('ask')
+    expect(nextGuard('ask')).toBe('refuse')
   })
 
   test('the band hides beside the /cache pane, but shows while the settings pane is open', async ($, on) => {

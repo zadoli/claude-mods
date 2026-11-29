@@ -4,6 +4,9 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.13.0 — 2026-11-29
+- The cold-cache guard asks by default (`guard: ask`): a message to a big cold cache shows its price and offers *Send anyway*, */clear, then send* (the message goes to the fresh conversation, without pasted images) or *Cancel*. The question is Claude Code's own dialog, so it also reaches the Remote Control apps (desktop, web, Android), where the band and the log lines do not. Unanswered, it refuses once as `refuse` did; `refuse`, `warn` and `off` work as before; the settings pane's guard button steps ask → refuse → warn → off.
+
 ### 0.12.1 — 2026-11-23
 - Idle compaction: the newer `compact_on_return` flag mode counts as rolled out, so the pane shows the real reason it is off (`off (idleCompaction: false)`) or `ON (on return)`, not `off (not rolled out)`. An unknown flag mode shows as `unknown (flag mode …)`.
 - The idle-compaction warning no longer claims a fixed ~54-minute delay.

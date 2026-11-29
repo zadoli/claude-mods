@@ -529,6 +529,10 @@ function guardText(now: number): string {
 
 let ackedAt = 0
 
+const GUARD_SEND = 'Send anyway'
+const GUARD_CLEAR = '/clear, then send'
+const GUARD_CANCEL = 'Cancel'
+
 // ---- experimental: list price as a share of the 5-hour plan window. The engine
 // reports the window's percentUsed but not its size, so this session's spend at
 // list price is set against how far the window moved. Each session writes its
@@ -647,7 +651,7 @@ export const register: Register = (on, options) => {
   let showLimit = true
   let autoWarm = false
   let wantToast = true
-  let guard: GuardMode = 'refuse'
+  let guard: GuardMode = 'ask'
   const applyToggles = (t: Toggles) => {
     toggles = t
     showBand = t.band
@@ -858,7 +862,7 @@ export const register: Register = (on, options) => {
         (warm != null ? ` (warm turn ${fmtUsd(warm)})` : '')))
     }
     if (idle) lines.push(row('idle compact', idle.text))
-    lines.push(row('guard', guard === 'refuse' ? 'refuse once' : guard === 'warn' ? 'warn only' : 'off'))
+    lines.push(row('guard', guard === 'ask' ? 'ask' : guard === 'refuse' ? 'refuse once' : guard === 'warn' ? 'warn only' : 'off'))
     if (pctPerUsd !== undefined && cold != null && warm != null) {
       lines.push(row('5h window', `≈ ${(cold * pctPerUsd).toFixed(1)}% cold · ${(warm * pctPerUsd).toFixed(1)}% warm (experimental, ${sessionsText()})`))
     }
@@ -1101,7 +1105,7 @@ export const register: Register = (on, options) => {
             <Text key="s" dimColor>{sp(isColdNow ? `cold now: the next message re-writes ${fmtTokens(tokens)}` : `to re-write ${fmtTokens(tokens)}`)}</Text>) : null,
           last && warm != null && cold ? row('$:warm', 'warm turn', bar('warmbar', Math.max(warm / cold, 1 / barW), 'green'),
             <Text key="v" bold color="green">{sp(fmtUsd(warm))}</Text>) : null,
-          row('$:guard', 'guard', <Text key="v" bold>{sp(guard === 'refuse' ? 'refuse once' : guard === 'warn' ? 'warn only' : 'off')}</Text>,
+          row('$:guard', 'guard', <Text key="v" bold>{sp(guard === 'ask' ? 'ask' : guard === 'refuse' ? 'refuse once' : guard === 'warn' ? 'warn only' : 'off')}</Text>,
             <Text key="s" dimColor>{sp(`on a cold cache of ${fmtTokens(policy.compactAtTokens)}+ tokens`)}</Text>),
           pctPerUsd !== undefined && cold != null && warm != null
             ? row('$:plan', '5h window', <Text key="v" bold color="magenta">{sp(`≈ ${(cold * pctPerUsd).toFixed(1)}% cold · ${(warm * pctPerUsd).toFixed(1)}% warm`)}</Text>,
@@ -1189,7 +1193,7 @@ export const register: Register = (on, options) => {
               void saveToggles($, t, choose(t))
             }} />
           <Text dimColor={toggles.guard === 'off'}>
-            {`cold-cache guard (${toggles.guard === 'refuse' ? 'refuses the first send' : toggles.guard === 'warn' ? 'sends, logs the price' : 'does nothing'})`}
+            {`cold-cache guard (${toggles.guard === 'ask' ? 'asks: send, clear then send, or cancel' : toggles.guard === 'refuse' ? 'refuses the first send' : toggles.guard === 'warn' ? 'sends, logs the price' : 'does nothing'})`}
           </Text>
         </Box>
         <Box key="foot" flexDirection="row" columnGap={2}>
@@ -1200,7 +1204,7 @@ export const register: Register = (on, options) => {
     )
   })
 
-  // a message to a cold cache: refused once with its price (guard: refuse), or sent with the price logged (warn)
+  // a message to a cold cache: a question with its price (guard: ask), refused once with its price (refuse), or sent with the price logged (warn)
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind === 'plugin' || typeof e.text !== 'string' || e.text.trimStart().startsWith('/')) return next(e)
     const now = Date.now()
@@ -1208,6 +1212,31 @@ export const register: Register = (on, options) => {
     if (!last) return next(e)
     const verdict = guardVerdict({ mode: guard, coldAt: coldSince(now), tokens: promptTokens(last), minTokens: policy.compactAtTokens, startedAt: last.startedAt, ackedAt })
     if (verdict === 'pass') return next(e)
+    if (verdict === 'ask') {
+      const text = e.text
+      const pick = await $.ui
+        .ask(`Cold cache: ${guardText(now)} What now?`, { header: 'Cold cache', options: [GUARD_SEND, GUARD_CLEAR, GUARD_CANCEL] })
+        .catch(() => undefined)
+      if (pick === GUARD_SEND) {
+        coldWritePending = true
+        return next(e)
+      }
+      if (pick === GUARD_CLEAR) {
+        // queued: runs once the session is idle, then the message goes to the fresh conversation
+        void $.command
+          .run({ command: 'clear' })
+          .then(() => $.prompt.submit({ text, asUser: true }))
+          .catch(err => $.ui.log(`prompt-cache-control: /clear then send failed (${String(err)}); your message was: ${text}`))
+        return { drop: 'prompt-cache-control: /clear first, then your message goes to the fresh conversation.' }
+      }
+      if (pick === undefined) {
+        // nobody answered (dismissed, or no one to ask): refuse once, as the refuse mode does
+        ackedAt = last.startedAt
+        return { drop: `prompt-cache-control: ${guardText(now)} Send it again to pay it, or /clear and start from a note.` }
+      }
+      // Cancel, a skipped question ("[No preference]") or free text typed under Other
+      return { drop: `prompt-cache-control: not sent, the cache stays cold. Your message: ${text}` }
+    }
     if (verdict === 'warn') {
       $.ui.log(`prompt-cache-control: ${guardText(now)} Sending anyway; keepwarm will hold the cache for ${fmtDuration(AUTO_WARM_MS)} once it lands.`)
       coldWritePending = true

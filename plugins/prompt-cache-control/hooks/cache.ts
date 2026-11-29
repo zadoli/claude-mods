@@ -341,7 +341,7 @@ export function observeTtl(prev: Sample | undefined, cur: Sample, known: Ttl | u
   return lapsed ? '5m' : known
 }
 
-export type GuardMode = 'refuse' | 'warn' | 'off'
+export type GuardMode = 'ask' | 'refuse' | 'warn' | 'off'
 
 /** what the settings pane turns on or off; the plugin's options give the defaults */
 export type Toggles = { band: boolean; breakdown: boolean; status: boolean; limit: boolean; toast: boolean; autoKeepwarm: boolean; guard: GuardMode }
@@ -356,7 +356,7 @@ export function togglesOf(o: Record<string, unknown>): Toggles {
     limit: o.limit !== false,
     toast: o.toast !== false,
     autoKeepwarm: o.autoKeepwarm === true,
-    guard: o.guard === 'warn' || o.guard === 'off' ? o.guard : 'refuse',
+    guard: o.guard === 'refuse' || o.guard === 'warn' || o.guard === 'off' ? o.guard : 'ask',
   }
 }
 
@@ -367,24 +367,26 @@ export function mergeToggles(base: Toggles, stored: unknown): Toggles {
   const v = stored as Record<string, unknown>
   for (const k of TOGGLE_KEYS) {
     if (k === 'guard') {
-      if (v.guard === 'refuse' || v.guard === 'warn' || v.guard === 'off') out.guard = v.guard
+      if (v.guard === 'ask' || v.guard === 'refuse' || v.guard === 'warn' || v.guard === 'off') out.guard = v.guard
     } else if (typeof v[k] === 'boolean') out[k] = v[k] as boolean
   }
   return out
 }
 
 /** the next guard mode, as the pane's button steps through them */
-export const nextGuard = (g: GuardMode): GuardMode => (g === 'refuse' ? 'warn' : g === 'warn' ? 'off' : 'refuse')
+export const nextGuard = (g: GuardMode): GuardMode => (g === 'ask' ? 'refuse' : g === 'refuse' ? 'warn' : g === 'warn' ? 'off' : 'ask')
 
 /**
  * What to do with a message (cold-cache guard, from cache-tax): `coldAt` is when
  * the last request's cache lapsed (undefined while warm), `minTokens` the prompt size below which a
  * cold write is cheap enough to just send (compactAtTokens, as in `advise`), `startedAt` that
- * request's start, `ackedAt` the request a previous refusal was for.
+ * request's start, `ackedAt` the request a previous refusal was for. `ask` asks the
+ * person (send / clear then send / cancel); when nobody answers it refuses once as `refuse`.
  */
-export function guardVerdict(g: { mode: GuardMode; coldAt: number | undefined; tokens: number; minTokens: number; startedAt: number; ackedAt: number }): 'pass' | 'warn' | 'drop' | 'resend' {
+export function guardVerdict(g: { mode: GuardMode; coldAt: number | undefined; tokens: number; minTokens: number; startedAt: number; ackedAt: number }): 'pass' | 'ask' | 'warn' | 'drop' | 'resend' {
   if (g.mode === 'off' || g.coldAt === undefined || g.tokens < g.minTokens) return 'pass'
   if (g.mode === 'warn') return 'warn'
+  if (g.mode === 'ask' && g.ackedAt !== g.startedAt) return 'ask'
   return g.ackedAt === g.startedAt ? 'resend' : 'drop'
 }
 

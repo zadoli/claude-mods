@@ -10,7 +10,7 @@
     {
       "name": "prompt-cache-control",
       "source": "./plugins/prompt-cache-control",
-      "description": "Prompt-cache meter above the prompt with a details pane, /keepwarm pings after idle stretches, the price of a cold cache, and a guard that stops a cold send once.",
+      "description": "Prompt-cache meter above the prompt with a details pane, /keepwarm pings after idle stretches, the price of a cold cache, and a guard that asks before a cold send.",
       "category": "development",
       "tags": [
         "mods",

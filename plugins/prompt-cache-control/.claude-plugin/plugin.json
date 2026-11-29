@@ -1,6 +1,6 @@
 {
   "name": "prompt-cache-control",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "Prompt-cache meter above the Claude Code prompt: how many tokens each request read from, wrote to and sent past the cache, a live countdown to the cache's expiry, and what to do about it (keep going, compact or clear). The TTL follows Claude Code's own rules for your account (1 hour on a Claude subscription, 5 minutes on an API key, cloud provider or usage credits, plus the TTL variables and setting) and corrects itself from request timing. /cache opens a per-turn table and /cache settings a pane of on/off toggles; /keepwarm pings the cache after idle stretches so it never lapses (ported from cache-tax).",
   "author": {
     "name": "claude-code-templates",
@@ -78,9 +78,10 @@
     "guard": {
       "type": "string",
       "title": "Cold-cache guard",
-      "description": "A message to a cold cache of compactAtTokens or more (the size where the expired hint stops saying just keep going): refuse sends it only the second time, with its price shown (as cache-tax did); warn sends it and logs the price; off does nothing",
-      "default": "refuse",
+      "description": "A message to a cold cache of compactAtTokens or more (the size where the expired hint stops saying just keep going): ask shows its price and asks whether to send it, /clear and then send it, or cancel (it reaches the Remote Control apps too; unanswered, it refuses once); refuse sends it only the second time, with its price shown (as cache-tax did); warn sends it and logs the price; off does nothing",
+      "default": "ask",
       "options": [
+        "ask",
         "refuse",
         "warn",
         "off"
