@@ -632,7 +632,7 @@ async function initStatus($: EngineInterface) {
 async function writeStatus($: EngineInterface) {
   if (!statusPath) return
   const now = Date.now()
-  const engine = (await $.session.usage().catch(() => undefined))?.promptCache
+  const usage = await $.session.usage().catch(() => undefined)
   const rec = statusRecord({
     pid,
     sessionId: await $.session.id().catch(() => sid),
@@ -645,7 +645,8 @@ async function writeStatus($: EngineInterface) {
     periodMs: period(),
     windowStart,
     stopped,
-    engine,
+    engine: usage?.promptCache,
+    rateLimits: usage?.rateLimits,
   })
   await $.fs.write(statusPath, JSON.stringify(rec) + '\n').catch(() => undefined)
 }

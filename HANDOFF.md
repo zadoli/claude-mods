@@ -47,6 +47,10 @@ runs). Read only the files whose pid has a live session record.
   "expiresAt": 1796057071125,
   "expiresSource": "engine",
   "lastMissCauses": null,
+  "rateLimits": [
+    { "kind": "five_hour", "percentUsed": 23.5, "resetsAt": "2026-12-01T12:00:00.000Z" },
+    { "kind": "seven_day", "percentUsed": 7, "resetsAt": "2026-12-05T08:00:00.000Z" }
+  ],
   "keepwarm": {
     "on": true,
     "deadline": 1796075072394,
@@ -71,6 +75,7 @@ runs). Read only the files whose pid has a live session record.
 | `expiresAt` | when the cache lapses, ms; `null` when nothing was cached (since 0.15.0 Claude Code's own figure, else `last.at + ttlMs`) |
 | `expiresSource` | `engine` (`$.session.usage().promptCache.expiresAt`, Claude Code 2.1.333+), `estimate` (`last.at + ttlMs`: an older Claude Code, or its figure trailed the mod's latest request by over a minute), `null` with no expiry; since 0.15.0 |
 | `lastMissCauses` | Claude Code's likely causes of the session's latest cache miss (`ttl_expired_5m`, `ttl_expired_1h`, `likely_server_side`, `unknown`, or what changed in the prompt); it stays after later hits, `null` before a miss or on an older Claude Code; since 0.15.0 |
+| `rateLimits` | the account's rate-limit windows (`$.session.usage().rateLimits`) as the last API response of this session reported them, `[{ kind, percentUsed, resetsAt? }]`: `five_hour`, `seven_day` and any other kind Claude Code reports; `percentUsed` 0 to 100, `resetsAt` ISO 8601. `null` with no reading (off a subscription, before the first response). Account-wide, so across sessions take the record with the newest `writtenAt`; since 0.16.0 |
 | `keepwarm.on` | a keepwarm window is running |
 | `keepwarm.deadline` | when the window ends, ms; `null` when off |
 | `keepwarm.periodMs` | the idle stretch after which a ping goes out |

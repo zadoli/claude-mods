@@ -759,10 +759,20 @@ describe('status record', () => {
     expect(r.lastMissCauses).toBe(null)
   })
 
-  test('without the engine figure: the estimate, no causes', () => {
-    const r = statusRecord({ ...base, now: 2000, last: s('turn-1', 1500), deadline: 0 })
+  test('without the engine figure: the estimate, no causes, no rate limits', () => {
+    const r = statusRecord({ ...base, now: 2000, last: s('turn-1', 1500), deadline: 0, rateLimits: [] })
     expect(r.expiresSource).toBe('estimate')
     expect(r.lastMissCauses).toBe(null)
+    expect(r.rateLimits).toBe(null)
+  })
+
+  test('the rate-limit windows go in as reported', () => {
+    const limits = [
+      { kind: 'five_hour', percentUsed: 23.5, resetsAt: '2026-12-01T12:00:00Z' },
+      { kind: 'seven_day', percentUsed: 7 },
+    ]
+    const r = statusRecord({ ...base, now: 2000, last: undefined, deadline: 0, rateLimits: limits })
+    expect(r.rateLimits).toEqual(limits)
   })
 
   test('the pid comes from /proc/self/stat', () => {

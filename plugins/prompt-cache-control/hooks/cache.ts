@@ -478,6 +478,8 @@ export type StatusRecord = {
   expiresSource: 'engine' | 'estimate' | null
   /** Claude Code's likely causes of the session's latest cache miss; null before a miss or when it has none */
   lastMissCauses: string[] | null
+  /** the account's rate-limit windows as the last API response reported them ($.session.usage().rateLimits); null with none */
+  rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[] | null
   keepwarm: { on: boolean; deadline: number | null; periodMs: number; windowStart: number | null; stopped: string | null }
 }
 
@@ -498,6 +500,8 @@ export function statusRecord(s: {
   stopped: string | null
   /** `$.session.usage().promptCache`, when the engine reports it */
   engine?: { expiresAt?: number; lastMissCauses?: readonly string[] }
+  /** `$.session.usage().rateLimits` */
+  rateLimits?: readonly { kind: string; percentUsed: number; resetsAt?: string }[]
 }): StatusRecord {
   const l = s.last
   const on = s.deadline > s.now
@@ -519,6 +523,7 @@ export function statusRecord(s: {
     expiresAt: useEngine ? eng : estimate,
     expiresSource: useEngine ? 'engine' : estimate === null ? null : 'estimate',
     lastMissCauses: s.engine?.lastMissCauses?.length ? [...s.engine.lastMissCauses] : null,
+    rateLimits: s.rateLimits?.length ? s.rateLimits.map(r => ({ ...r })) : null,
     keepwarm: { on, deadline: on ? s.deadline : null, periodMs: s.periodMs, windowStart: on ? s.windowStart : null, stopped: s.stopped },
   }
 }

@@ -4,6 +4,9 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.16.0 — 2026-12-01
+- The status record carries the account's rate-limit windows (`rateLimits`: five-hour, seven-day and any other kind Claude Code reports, with the share used and the reset time), refreshed on every write. Format in `HANDOFF.md`.
+
 ### 0.15.0 — 2026-12-01
 - The status record's `expiresAt` is Claude Code's own figure (`$.session.usage().promptCache`, 2.1.333+) when it has one; measured on Remote Control within 20–120 ms of the mod's estimate, after turns and keepwarm pings alike. A new `expiresSource` says which, and `lastMissCauses` carries Claude Code's likely causes of the latest miss. The mod's own estimate stays as the fallback. Format in `HANDOFF.md`.
 
