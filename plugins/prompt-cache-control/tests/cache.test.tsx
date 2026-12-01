@@ -397,6 +397,38 @@ describe('the band', () => {
     await ui.unmount()
   })
 
+  test('renewKeepwarm: a message restarts the running window at its length; off, the window keeps its end', { options: { renewKeepwarm: true } }, async ($, on) => {
+    const calls: Calls = { status: [], logs: [] }
+    fakeEngine(on, {}, calls)
+    on('clock.after', () => ({ value: { cancel: () => {} } }) as never)
+    const now = Date.now()
+    // a 6h window opened 5 hours ago: 1h left
+    const store = memStore(on, new Map<string, unknown>([
+      ['keepwarm.deadline:s1', now + 3600_000],
+      ['keepwarm.start:s1', now - 5 * 3600_000],
+    ]))
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+    await step($)
+    const end = store.get('keepwarm.deadline:s1') as number
+    expect(end - Date.now()).toBeGreaterThan(6 * 3600_000 - 5000)
+    expect(end - Date.now()).toBeLessThanOrEqual(6 * 3600_000)
+    expect(store.get('keepwarm.start:s1') as number).toBeGreaterThanOrEqual(now)
+  })
+
+  test('without renewKeepwarm a message leaves the window end where it was', async ($, on) => {
+    const calls: Calls = { status: [], logs: [] }
+    fakeEngine(on, {}, calls)
+    on('clock.after', () => ({ value: { cancel: () => {} } }) as never)
+    const now = Date.now()
+    const store = memStore(on, new Map<string, unknown>([
+      ['keepwarm.deadline:s1', now + 3600_000],
+      ['keepwarm.start:s1', now - 5 * 3600_000],
+    ]))
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+    await step($)
+    expect(store.get('keepwarm.deadline:s1')).toBe(now + 3600_000)
+  })
+
   test('without autoKeepwarm a message leaves keepwarm off', async ($, on) => {
     const calls: Calls = { status: [], logs: [] }
     fakeEngine(on, {}, calls)
@@ -695,7 +727,7 @@ describe('plan window estimate (experimental)', () => {
 
 describe('settings toggles', () => {
   test('the options give the defaults, as each option reads them', () => {
-    expect(togglesOf({})).toEqual({ band: true, breakdown: true, status: false, limit: true, toast: true, autoKeepwarm: false, guard: 'ask' })
+    expect(togglesOf({})).toEqual({ band: true, breakdown: true, status: false, limit: true, toast: true, autoKeepwarm: false, renewKeepwarm: false, guard: 'ask' })
     expect(togglesOf({ band: false, status: true, guard: 'warn' })).toMatchObject({ band: false, status: true, guard: 'warn' })
   })
 

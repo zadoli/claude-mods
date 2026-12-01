@@ -462,6 +462,18 @@ async function startWindow($: EngineInterface, windowMs: number, everyMs: number
   await arm($)
 }
 
+/** renewKeepwarm: a message restarts the running window at its own length, so it lapses only after that long idle */
+async function renewWindow($: EngineInterface) {
+  const now = Date.now()
+  const length = deadline - windowStart
+  if (!(deadline > now) || length <= 0) return
+  windowStart = now
+  deadline = now + length
+  resumed = false
+  await $.store.set(keyOf(KEY_DEADLINE), deadline)
+  await $.store.set(keyOf(KEY_START), windowStart)
+}
+
 function statusLine(now: number): string | undefined {
   if (stopped) return `keepwarm stopped: ${stopped}`
   if (!deadline || now >= deadline) return undefined
@@ -694,6 +706,7 @@ export const register: Register = (on, options) => {
   let showStatus = false
   let showLimit = true
   let autoWarm = false
+  let renewWarm = false
   let wantToast = true
   let guard: GuardMode = 'ask'
   const applyToggles = (t: Toggles) => {
@@ -703,6 +716,7 @@ export const register: Register = (on, options) => {
     showStatus = t.status
     showLimit = t.limit
     autoWarm = t.autoKeepwarm
+    renewWarm = t.renewKeepwarm
     wantToast = t.toast
     guard = t.guard
   }
@@ -853,6 +867,8 @@ export const register: Register = (on, options) => {
       // autoKeepwarm: a message opens a window when none is running, unless the person turned it off
       if (autoWarm && !userOff && !(deadline > Date.now())) {
         await startWindow($, DEFAULT_WINDOW_MS, every).catch(err => $.ui.log(`prompt-cache-control: autoKeepwarm not started: ${err}`, { to: 'debug' }))
+      } else if (renewWarm) {
+        await renewWindow($).catch(err => $.ui.log(`prompt-cache-control: keepwarm window not renewed: ${err}`, { to: 'debug' }))
       }
       if (!pinned) {
         // the account can change under a session: a subscription running out of plan usage moves to usage credits
@@ -1218,6 +1234,7 @@ export const register: Register = (on, options) => {
       ['limit', '5-hour window under the prompt'],
       ['toast', 'toasts as the cache lapses'],
       ['autoKeepwarm', 'start keepwarm with each message'],
+      ['renewKeepwarm', 'each message restarts the keepwarm window'],
     ]
     const changed = JSON.stringify(toggles) !== JSON.stringify(fromOptions)
     return (

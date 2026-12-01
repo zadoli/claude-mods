@@ -344,8 +344,8 @@ export function observeTtl(prev: Sample | undefined, cur: Sample, known: Ttl | u
 export type GuardMode = 'ask' | 'refuse' | 'warn' | 'off'
 
 /** what the settings pane turns on or off; the plugin's options give the defaults */
-export type Toggles = { band: boolean; breakdown: boolean; status: boolean; limit: boolean; toast: boolean; autoKeepwarm: boolean; guard: GuardMode }
-export const TOGGLE_KEYS = ['band', 'breakdown', 'status', 'limit', 'toast', 'autoKeepwarm', 'guard'] as const
+export type Toggles = { band: boolean; breakdown: boolean; status: boolean; limit: boolean; toast: boolean; autoKeepwarm: boolean; renewKeepwarm: boolean; guard: GuardMode }
+export const TOGGLE_KEYS = ['band', 'breakdown', 'status', 'limit', 'toast', 'autoKeepwarm', 'renewKeepwarm', 'guard'] as const
 
 /** the toggles from the plugin's options, as each option's own default reads them */
 export function togglesOf(o: Record<string, unknown>): Toggles {
@@ -356,6 +356,7 @@ export function togglesOf(o: Record<string, unknown>): Toggles {
     limit: o.limit !== false,
     toast: o.toast !== false,
     autoKeepwarm: o.autoKeepwarm === true,
+    renewKeepwarm: o.renewKeepwarm === true,
     guard: o.guard === 'refuse' || o.guard === 'warn' || o.guard === 'off' ? o.guard : 'ask',
   }
 }

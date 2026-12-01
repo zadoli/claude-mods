@@ -4,6 +4,9 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.18.0 — 2026-12-01
+- `renewKeepwarm` option (also in `/cache settings`): each message restarts the running keepwarm window at its own length, so a 6-hour window ends only after 6 hours without a message instead of 6 hours after it opened. Off by default.
+
 ### 0.17.0 — 2026-12-01
 - The status record says whether the keepwarm window was resumed from the store after a restart (`keepwarm.resumed`) and whether it waits for a turn because the cache is cold, compacted or not yet written (`keepwarm.waiting`). A test pins that a restarted process inside a live window on a warm cache pings on without a turn. Format in `HANDOFF.md`.
 
