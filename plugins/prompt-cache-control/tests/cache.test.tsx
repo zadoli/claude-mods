@@ -325,6 +325,28 @@ describe('the band', () => {
     expect(calls.logs.join('\n')).toMatch(/keepwarm missed the \d\d:\d\d ping/)
   })
 
+  test('a restart inside a live window on a warm cache pings on without a turn', async ($, on) => {
+    const calls: Calls = { status: [], logs: [] }
+    // a subscription: the 1h cache
+    fakeEngine(on, {}, calls, undefined, [{ kind: 'five_hour', percentUsed: 10 }])
+    const delays: number[] = []
+    on('clock.after', ($, e) => (delays.push((e as { ms: number }).ms), { value: { cancel: () => {} } }) as never)
+    const now = Date.now()
+    memStore(on, new Map<string, unknown>([
+      ['keepwarm.deadline:s1', now + 3 * 3600_000],
+      ['keepwarm.start:s1', now - 3 * 3600_000],
+      // the last ping went out 35 minutes ago: the next is due in 15 (50m period on the 1h cache)
+      ['samples:s1', { at: now, samples: [{ turnId: 'keepwarm-1', index: 0, model: 'claude-sonnet-5-5', startedAt: now - 35 * 60_000, read: 80_000, write: 100, fresh: 300, output: 5 }] }],
+    ]))
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+    const ping = delays.at(-1) ?? 0
+    expect(ping).toBeGreaterThan(14 * 60_000)
+    expect(ping).toBeLessThanOrEqual(15 * 60_000)
+    const ui = await band($)
+    expect(await ui.find({ type: 'Text', text: /ping 1[45]m/ })).toBeDefined()
+    await ui.unmount()
+  })
+
   test('a window opened on an already cold cache missed no ping', async ($, on) => {
     const calls: Calls = { status: [], logs: [] }
     fakeEngine(on, {}, calls)
@@ -729,7 +751,7 @@ describe('status record', () => {
     expect(r.last?.ping).toBe(true)
     expect(r.last?.hitRatio).toBe(0.9)
     expect(r.expiresAt).toBe(1500 + 3_600_000)
-    expect(r.keepwarm).toEqual({ on: true, deadline: 9000, periodMs: 3_000_000, windowStart: 1000, stopped: null })
+    expect(r.keepwarm).toEqual({ on: true, deadline: 9000, periodMs: 3_000_000, windowStart: 1000, stopped: null, resumed: false, waiting: false })
   })
 
   test('a turn is not a ping; a lapsed window reads as off', () => {
@@ -764,6 +786,15 @@ describe('status record', () => {
     expect(r.expiresSource).toBe('estimate')
     expect(r.lastMissCauses).toBe(null)
     expect(r.rateLimits).toBe(null)
+  })
+
+  test('a restored window is marked, and a cold one waits for a turn', () => {
+    const r = statusRecord({ ...base, now: 2000, last: s('turn-1', 1500), deadline: 9000, resumed: true, waiting: true })
+    expect(r.keepwarm.resumed).toBe(true)
+    expect(r.keepwarm.waiting).toBe(true)
+    const off = statusRecord({ ...base, now: 10_000, last: s('turn-1', 1500), deadline: 9000, resumed: true, waiting: true })
+    expect(off.keepwarm.resumed).toBe(false)
+    expect(off.keepwarm.waiting).toBe(false)
   })
 
   test('the rate-limit windows go in as reported', () => {

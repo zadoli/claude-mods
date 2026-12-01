@@ -480,7 +480,7 @@ export type StatusRecord = {
   lastMissCauses: string[] | null
   /** the account's rate-limit windows as the last API response reported them ($.session.usage().rateLimits); null with none */
   rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[] | null
-  keepwarm: { on: boolean; deadline: number | null; periodMs: number; windowStart: number | null; stopped: string | null }
+  keepwarm: { on: boolean; deadline: number | null; periodMs: number; windowStart: number | null; stopped: string | null; resumed: boolean; waiting: boolean }
 }
 
 /** how far the engine's expiry may trail our own before it counts as stale (measured: 20–120 ms apart) */
@@ -498,6 +498,10 @@ export function statusRecord(s: {
   periodMs: number
   windowStart: number
   stopped: string | null
+  /** the window was restored from the store when this process started (a restart or resume), not opened in it */
+  resumed?: boolean
+  /** no ping goes out until the next turn: the cache is cold or compacted, or nothing was requested yet */
+  waiting?: boolean
   /** `$.session.usage().promptCache`, when the engine reports it */
   engine?: { expiresAt?: number; lastMissCauses?: readonly string[] }
   /** `$.session.usage().rateLimits` */
@@ -524,7 +528,7 @@ export function statusRecord(s: {
     expiresSource: useEngine ? 'engine' : estimate === null ? null : 'estimate',
     lastMissCauses: s.engine?.lastMissCauses?.length ? [...s.engine.lastMissCauses] : null,
     rateLimits: s.rateLimits?.length ? s.rateLimits.map(r => ({ ...r })) : null,
-    keepwarm: { on, deadline: on ? s.deadline : null, periodMs: s.periodMs, windowStart: on ? s.windowStart : null, stopped: s.stopped },
+    keepwarm: { on, deadline: on ? s.deadline : null, periodMs: s.periodMs, windowStart: on ? s.windowStart : null, stopped: s.stopped, resumed: on && !!s.resumed, waiting: on && !!s.waiting },
   }
 }
 

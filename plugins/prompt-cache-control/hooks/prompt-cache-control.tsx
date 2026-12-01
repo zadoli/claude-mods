@@ -251,6 +251,7 @@ const defaultEvery = (ttlMs: number) => Math.max(MIN_PING_MS, Math.round((ttlMs 
 let sid = ''
 let deadline = 0
 let windowStart = 0 // when the current window was armed, for the pane's bar
+let resumed = false // the window came back from the store at this process's start
 let every = 0 // 0: the default for the TTL in force
 let always = false
 // ponytail: in memory, a plugin reload or a restarted process lets autoKeepwarm start it again
@@ -329,6 +330,7 @@ async function keepwarmStart($: EngineInterface) {
     await $.store.delete(keyOf(KEY_START))
   }
   every = typeof savedEvery === 'number' && savedEvery >= MIN_PING_MS ? savedEvery : 0
+  resumed = deadline > 0
   const missed = missedAt(now)
   if (missed) $.ui.log(`prompt-cache-control: keepwarm missed the ${fmtTime(missed)} ping (Claude Code was not running or the computer slept), so the cache went cold. The next message writes it again, then pinging resumes.`)
   always = (await $.store.get(KEY_ALWAYS)) === true
@@ -366,6 +368,7 @@ async function stop($: EngineInterface, why: string | null, forgetAlways = false
   if (forgetAlways) userOff = true
   deadline = 0
   every = 0
+  resumed = false
   stopped = why
   disarm()
   await $.store.delete(keyOf(KEY_DEADLINE))
@@ -451,6 +454,7 @@ async function startWindow($: EngineInterface, windowMs: number, everyMs: number
   else await $.store.delete(keyOf(KEY_EVERY))
   windowStart = Date.now()
   deadline = windowStart + windowMs
+  resumed = false
   userOff = false
   stopped = null
   await $.store.set(keyOf(KEY_DEADLINE), deadline)
@@ -645,6 +649,8 @@ async function writeStatus($: EngineInterface) {
     periodMs: period(),
     windowStart,
     stopped,
+    resumed,
+    waiting: !lastAt() || compacted || isCold(now),
     engine: usage?.promptCache,
     rateLimits: usage?.rateLimits,
   })

@@ -56,7 +56,9 @@ runs). Read only the files whose pid has a live session record.
     "deadline": 1796075072394,
     "periodMs": 3000000,
     "windowStart": 1796053472394,
-    "stopped": null
+    "stopped": null,
+    "resumed": false,
+    "waiting": false
   }
 }
 ```
@@ -81,7 +83,15 @@ runs). Read only the files whose pid has a live session record.
 | `keepwarm.periodMs` | the idle stretch after which a ping goes out |
 | `keepwarm.windowStart` | when the window started, ms; `null` when off |
 | `keepwarm.stopped` | why keepwarm stopped itself (a failed or cold ping), else `null` |
+| `keepwarm.resumed` | the running window was restored from the mod's store when this process started (an agent restart or a resumed session), not opened in it; it pings on by itself while the cache is warm. `false` when off; since 0.17.0 |
+| `keepwarm.waiting` | the window runs but no ping goes out until the next turn: the cache is cold (expired while no process ran, so a ping would rewrite it at full price), compacted, or nothing was requested yet. `false` when off; since 0.17.0 |
 
 Cache warm now: `expiresAt != null && now < expiresAt`. Next ping, while keepwarm
 is on and the cache is warm: `last.at + periodMs` (no ping on a cold cache; the
 next turn writes it, then pinging resumes).
+
+**Only a running process pings.** Keepwarm lives in the Claude Code process. After an agent
+(Remote Control server) restart, a conversation gets a process again only when something
+opens or addresses it; until then nothing pings it and its record (from the old pid) is stale.
+Once a process starts under it, a window still open in the store resumes (`resumed: true`):
+on a warm cache the next ping goes out on schedule, on a cold one it waits for a turn.

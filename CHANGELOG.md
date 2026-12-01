@@ -4,6 +4,9 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.17.0 — 2026-12-01
+- The status record says whether the keepwarm window was resumed from the store after a restart (`keepwarm.resumed`) and whether it waits for a turn because the cache is cold, compacted or not yet written (`keepwarm.waiting`). A test pins that a restarted process inside a live window on a warm cache pings on without a turn. Format in `HANDOFF.md`.
+
 ### 0.16.0 — 2026-12-01
 - The status record carries the account's rate-limit windows (`rateLimits`: five-hour, seven-day and any other kind Claude Code reports, with the share used and the reset time), refreshed on every write. Format in `HANDOFF.md`.
 
