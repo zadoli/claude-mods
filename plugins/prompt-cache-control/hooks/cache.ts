@@ -453,3 +453,63 @@ export function windowSpend(entries: [string, unknown][], resetsAt: string, now:
   }
   return { usd, active, stale }
 }
+
+/**
+ * The status record the mod writes for outside readers (a dashboard), one file
+ * per Claude Code process: `~/.local/state/prompt-cache-control/<pid>.json`.
+ * `pid` pairs it with `~/.claude/sessions/<pid>.json`; `sessionId` is the
+ * conversation's current id (it changes on /clear), `modSid` the one the mod's
+ * store keys use (the id the process started with). Format: HANDOFF.md.
+ */
+export type StatusRecord = {
+  v: 1
+  pid: number | null
+  sessionId: string
+  modSid: string
+  /** when this record was written, ms since the epoch */
+  writtenAt: number
+  /** the last request, a turn's or a keepwarm ping's; null before the first */
+  last: { at: number; ping: boolean; model: string; read: number; write: number; fresh: number; hitRatio: number } | null
+  ttlMs: number
+  ttlSource: string
+  /** when the cache lapses: last.at + ttlMs; null before the first request or when it cached nothing */
+  expiresAt: number | null
+  keepwarm: { on: boolean; deadline: number | null; periodMs: number; windowStart: number | null; stopped: string | null }
+}
+
+export function statusRecord(s: {
+  pid: number | null
+  sessionId: string
+  modSid: string
+  now: number
+  last: Sample | undefined
+  ttl: Ttl
+  ttlSource: string
+  deadline: number
+  periodMs: number
+  windowStart: number
+  stopped: string | null
+}): StatusRecord {
+  const l = s.last
+  const on = s.deadline > s.now
+  return {
+    v: 1,
+    pid: s.pid,
+    sessionId: s.sessionId,
+    modSid: s.modSid,
+    writtenAt: s.now,
+    last: l
+      ? { at: l.startedAt, ping: l.turnId.startsWith('keepwarm-'), model: l.model, read: l.read, write: l.write, fresh: l.fresh, hitRatio: hitRatio(l) }
+      : null,
+    ttlMs: ttlMs(s.ttl),
+    ttlSource: s.ttlSource,
+    expiresAt: l && l.read + l.write > 0 ? expiresAt(l, s.ttl) : null,
+    keepwarm: { on, deadline: on ? s.deadline : null, periodMs: s.periodMs, windowStart: on ? s.windowStart : null, stopped: s.stopped },
+  }
+}
+
+/** the pid from the text of /proc/self/stat ("1234 (name) S ..."); null when it does not parse */
+export function pidOfStat(text: string): number | null {
+  const n = Number(/^(\d+) /.exec(text)?.[1])
+  return Number.isInteger(n) && n > 0 ? n : null
+}

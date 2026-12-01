@@ -1,2 +1,5 @@
 node_modules/
 .claude/types/
+.memsearch/
+plugins/*/tsconfig.json
+plugins/*/.claude-plugin/types/

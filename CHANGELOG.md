@@ -4,6 +4,9 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.14.0 — 2026-11-30
+- A status record for outside readers: after every request, keepwarm ping, keepwarm start or stop and `/clear`, the mod writes `~/.local/state/prompt-cache-control/<pid>.json` (last request and whether it was a ping, TTL, expiry, keepwarm window). The pid pairs it with `~/.claude/sessions/<pid>.json`, also after `/clear`. Format in `HANDOFF.md`.
+
 ### 0.13.1 — 2026-11-29
 - The guard's */clear, then send* now works: 0.13.0 ran `/clear` from inside the `prompt.submit` hook, which Claude Code refuses (the command would wait on the turn the hook holds), so the message was dropped and nothing followed. It now runs from a timer after the drop, and empties the terminal's prompt box first, so the message is not sent twice.
 

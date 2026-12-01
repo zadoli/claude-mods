@@ -28,6 +28,8 @@ import {
   togglesOf,
   mergeToggles,
   nextGuard,
+  statusRecord,
+  pidOfStat,
 } from '../hooks/cache.ts'
 import type { Policy, Sample } from '../hooks/cache.ts'
 import type { Engine } from 'claude-code/testing'
@@ -715,5 +717,36 @@ describe('settings toggles', () => {
     await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
     await step($)
     expect(calls.status.filter(Boolean)).toEqual([])
+  })
+})
+
+describe('status record', () => {
+  const base = { pid: 42, sessionId: 'cur', modSid: 'first', ttl: '1h' as const, ttlSource: 'x', periodMs: 3_000_000, windowStart: 1000, stopped: null }
+  const s = (turnId: string, startedAt: number) => ({ turnId, index: 0, model: 'opus', startedAt, read: 900, write: 100, fresh: 0, output: 5 })
+
+  test('a ping is marked, and the cache lapses a TTL after it', () => {
+    const r = statusRecord({ ...base, now: 2000, last: s('keepwarm-1500', 1500), deadline: 9000 })
+    expect(r.last?.ping).toBe(true)
+    expect(r.last?.hitRatio).toBe(0.9)
+    expect(r.expiresAt).toBe(1500 + 3_600_000)
+    expect(r.keepwarm).toEqual({ on: true, deadline: 9000, periodMs: 3_000_000, windowStart: 1000, stopped: null })
+  })
+
+  test('a turn is not a ping; a lapsed window reads as off', () => {
+    const r = statusRecord({ ...base, now: 10_000, last: s('turn-1', 1500), deadline: 9000 })
+    expect(r.last?.ping).toBe(false)
+    expect(r.keepwarm.on).toBe(false)
+    expect(r.keepwarm.deadline).toBe(null)
+  })
+
+  test('no request yet: no expiry', () => {
+    const r = statusRecord({ ...base, now: 1, last: undefined, deadline: 0 })
+    expect(r.last).toBe(null)
+    expect(r.expiresAt).toBe(null)
+  })
+
+  test('the pid comes from /proc/self/stat', () => {
+    expect(pidOfStat('1099859 (claude) S 1 2 3')).toBe(1099859)
+    expect(pidOfStat('')).toBe(null)
   })
 })

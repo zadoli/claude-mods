@@ -69,6 +69,8 @@ import {
   togglesOf,
   mergeToggles,
   nextGuard,
+  statusRecord,
+  pidOfStat,
 } from './cache.ts'
 import type { Account, Advice, CacheEnv, GuardMode, Sample, Toggles, Ttl } from './cache.ts'
 
@@ -373,11 +375,13 @@ async function stop($: EngineInterface, why: string | null, forgetAlways = false
     always = false
     await $.store.delete(KEY_ALWAYS)
   }
+  await writeStatus($)
   $.ui.invalidate('ui.render')
 }
 
 async function arm($: EngineInterface) {
   disarm()
+  await writeStatus($)
   if (!deadline) return
   const now = Date.now()
   if (now >= deadline) return stop($, null)
@@ -613,6 +617,37 @@ async function refreshActive($: EngineInterface) {
 
 const sessionsText = () => `${activeSessions} active session${activeSessions === 1 ? '' : 's'}`
 
+// ---- the status record for outside readers (the projekt-tábla), one file per process; format in HANDOFF.md
+let pid: number | null = null
+let statusPath = ''
+
+async function initStatus($: EngineInterface) {
+  if (statusPath) return
+  const home = await $.env.get('HOME').catch(() => undefined)
+  pid = pidOfStat(await $.fs.read('/proc/self/stat').catch(() => ''))
+  if (home && pid) statusPath = `${home}/.local/state/prompt-cache-control/${pid}.json`
+}
+
+/** best effort: a failed write must never take the meter down */
+async function writeStatus($: EngineInterface) {
+  if (!statusPath) return
+  const now = Date.now()
+  const rec = statusRecord({
+    pid,
+    sessionId: await $.session.id().catch(() => sid),
+    modSid: sid,
+    now,
+    last: samples[samples.length - 1],
+    ttl,
+    ttlSource,
+    deadline,
+    periodMs: period(),
+    windowStart,
+    stopped,
+  })
+  await $.fs.write(statusPath, JSON.stringify(rec) + '\n').catch(() => undefined)
+}
+
 // the engine's process can stop under an idle session and start again on resume, which runs session.start
 // with the module's variables zeroed: keep the latest requests in the store, under `samples:<sid>`
 const KEY_SAMPLES = 'samples'
@@ -727,6 +762,7 @@ export const register: Register = (on, options) => {
     // a resumed session, or a restarted process under it, goes on from its saved requests
     sid = await $.session.id().catch(() => '')
     samples = sid ? await restoreSamples($).catch(() => []) : []
+    await initStatus($).catch(() => undefined)
     // keepwarm failing to start must not take the meter down with it
     try {
       await keepwarmStart($)
@@ -772,6 +808,7 @@ export const register: Register = (on, options) => {
       observed = undefined
       ttl = baseTtl
       ttlSource = envSource
+      await writeStatus($)
       $.ui.invalidate('ui.render')
       return next(e)
     }
@@ -827,6 +864,7 @@ export const register: Register = (on, options) => {
         }
       }
       lastKey = ''
+      await writeStatus($)
       if (showStatus || showLimit) $.ui.status(statusText(Date.now()))
       $.ui.invalidate('ui.render')
     }
