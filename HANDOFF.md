@@ -45,6 +45,8 @@ runs). Read only the files whose pid has a live session record.
   "ttlMs": 3600000,
   "ttlSource": "Claude subscription default",
   "expiresAt": 1796057071125,
+  "expiresSource": "engine",
+  "lastMissCauses": null,
   "keepwarm": {
     "on": true,
     "deadline": 1796075072394,
@@ -66,7 +68,9 @@ runs). Read only the files whose pid has a live session record.
 | `last.hitRatio` | `read / (read + write + fresh)`, 0 to 1 |
 | `ttlMs` | the cache lifetime the mod counts with (300000 or 3600000) |
 | `ttlSource` | why that lifetime (setting, env var, account default, observed) |
-| `expiresAt` | `last.at + ttlMs`; `null` when nothing was cached |
+| `expiresAt` | when the cache lapses, ms; `null` when nothing was cached (since 0.15.0 Claude Code's own figure, else `last.at + ttlMs`) |
+| `expiresSource` | `engine` (`$.session.usage().promptCache.expiresAt`, Claude Code 2.1.333+), `estimate` (`last.at + ttlMs`: an older Claude Code, or its figure trailed the mod's latest request by over a minute), `null` with no expiry; since 0.15.0 |
+| `lastMissCauses` | Claude Code's likely causes of the session's latest cache miss (`ttl_expired_5m`, `ttl_expired_1h`, `likely_server_side`, `unknown`, or what changed in the prompt); it stays after later hits, `null` before a miss or on an older Claude Code; since 0.15.0 |
 | `keepwarm.on` | a keepwarm window is running |
 | `keepwarm.deadline` | when the window ends, ms; `null` when off |
 | `keepwarm.periodMs` | the idle stretch after which a ping goes out |

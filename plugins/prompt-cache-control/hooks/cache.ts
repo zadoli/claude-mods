@@ -472,10 +472,17 @@ export type StatusRecord = {
   last: { at: number; ping: boolean; model: string; read: number; write: number; fresh: number; hitRatio: number } | null
   ttlMs: number
   ttlSource: string
-  /** when the cache lapses: last.at + ttlMs; null before the first request or when it cached nothing */
+  /** when the cache lapses: Claude Code's own figure when it has one, else last.at + ttlMs; null when nothing is cached */
   expiresAt: number | null
+  /** where expiresAt came from: `engine` ($.session.usage().promptCache) or `estimate` (last.at + ttlMs) */
+  expiresSource: 'engine' | 'estimate' | null
+  /** Claude Code's likely causes of the session's latest cache miss; null before a miss or when it has none */
+  lastMissCauses: string[] | null
   keepwarm: { on: boolean; deadline: number | null; periodMs: number; windowStart: number | null; stopped: string | null }
 }
+
+/** how far the engine's expiry may trail our own before it counts as stale (measured: 20–120 ms apart) */
+export const ENGINE_LAG_MS = 60_000
 
 export function statusRecord(s: {
   pid: number | null
@@ -489,9 +496,15 @@ export function statusRecord(s: {
   periodMs: number
   windowStart: number
   stopped: string | null
+  /** `$.session.usage().promptCache`, when the engine reports it */
+  engine?: { expiresAt?: number; lastMissCauses?: readonly string[] }
 }): StatusRecord {
   const l = s.last
   const on = s.deadline > s.now
+  const estimate = l && l.read + l.write > 0 ? expiresAt(l, s.ttl) : null
+  // the engine's figure wins, unless it lags our latest request (read before it was counted): then the estimate
+  const eng = s.engine?.expiresAt
+  const useEngine = eng !== undefined && (estimate === null || eng >= estimate - ENGINE_LAG_MS)
   return {
     v: 1,
     pid: s.pid,
@@ -503,7 +516,9 @@ export function statusRecord(s: {
       : null,
     ttlMs: ttlMs(s.ttl),
     ttlSource: s.ttlSource,
-    expiresAt: l && l.read + l.write > 0 ? expiresAt(l, s.ttl) : null,
+    expiresAt: useEngine ? eng : estimate,
+    expiresSource: useEngine ? 'engine' : estimate === null ? null : 'estimate',
+    lastMissCauses: s.engine?.lastMissCauses?.length ? [...s.engine.lastMissCauses] : null,
     keepwarm: { on, deadline: on ? s.deadline : null, periodMs: s.periodMs, windowStart: on ? s.windowStart : null, stopped: s.stopped },
   }
 }

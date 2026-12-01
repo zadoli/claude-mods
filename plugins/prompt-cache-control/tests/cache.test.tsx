@@ -745,6 +745,26 @@ describe('status record', () => {
     expect(r.expiresAt).toBe(null)
   })
 
+  test("the engine's expiry wins, with its miss causes", () => {
+    const r = statusRecord({ ...base, now: 2000, last: s('turn-1', 1500), deadline: 0, engine: { expiresAt: 1500 + 3_600_100, lastMissCauses: ['ttl_expired_1h'] } })
+    expect(r.expiresAt).toBe(1500 + 3_600_100)
+    expect(r.expiresSource).toBe('engine')
+    expect(r.lastMissCauses).toEqual(['ttl_expired_1h'])
+  })
+
+  test("an engine expiry behind our latest request is stale: the estimate stands", () => {
+    const r = statusRecord({ ...base, now: 3_000_000, last: s('keepwarm-2999000', 2_999_000), deadline: 0, engine: { expiresAt: 1500 + 3_600_000 } })
+    expect(r.expiresAt).toBe(2_999_000 + 3_600_000)
+    expect(r.expiresSource).toBe('estimate')
+    expect(r.lastMissCauses).toBe(null)
+  })
+
+  test('without the engine figure: the estimate, no causes', () => {
+    const r = statusRecord({ ...base, now: 2000, last: s('turn-1', 1500), deadline: 0 })
+    expect(r.expiresSource).toBe('estimate')
+    expect(r.lastMissCauses).toBe(null)
+  })
+
   test('the pid comes from /proc/self/stat', () => {
     expect(pidOfStat('1099859 (claude) S 1 2 3')).toBe(1099859)
     expect(pidOfStat('')).toBe(null)

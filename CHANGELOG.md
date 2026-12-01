@@ -4,6 +4,9 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.15.0 — 2026-12-01
+- The status record's `expiresAt` is Claude Code's own figure (`$.session.usage().promptCache`, 2.1.333+) when it has one; measured on Remote Control within 20–120 ms of the mod's estimate, after turns and keepwarm pings alike. A new `expiresSource` says which, and `lastMissCauses` carries Claude Code's likely causes of the latest miss. The mod's own estimate stays as the fallback. Format in `HANDOFF.md`.
+
 ### 0.14.0 — 2026-11-30
 - A status record for outside readers: after every request, keepwarm ping, keepwarm start or stop and `/clear`, the mod writes `~/.local/state/prompt-cache-control/<pid>.json` (last request and whether it was a ping, TTL, expiry, keepwarm window). The pid pairs it with `~/.claude/sessions/<pid>.json`, also after `/clear`. Format in `HANDOFF.md`.
 
