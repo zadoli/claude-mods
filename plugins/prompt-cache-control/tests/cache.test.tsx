@@ -33,6 +33,7 @@ import {
   statusRecord,
   pidOfStat,
   pidOfSessionRecord,
+  slashRunsTurn,
 } from '../hooks/cache.ts'
 import type { Policy, Sample } from '../hooks/cache.ts'
 import type { Engine } from 'claude-code/testing'
@@ -777,6 +778,26 @@ describe('settings toggles', () => {
     expect(guardOrder('clear')).toEqual(['clear', 'compact', 'send', 'cancel'])
     expect(nextGuardDefault('clear')).toBe('compact')
     expect(nextGuardDefault('cancel')).toBe('clear')
+  })
+
+  test('the guard asks before a slash line only when it runs a model turn', () => {
+    const cmds = [
+      { name: 'teletal', source: 'user' },
+      { name: 'clear', source: 'builtin' },
+      { name: 'compact', source: 'builtin' },
+      { name: 'init', source: 'builtin' },
+      { name: 'cache', source: 'plugin' },
+      { name: 'mattpocock-skills:tdd', source: 'plugin' },
+      { name: 'github:pr', source: 'mcp' },
+    ]
+    expect(slashRunsTurn('/teletal jövő hét', cmds)).toBe(true)
+    expect(slashRunsTurn('  /mattpocock-skills:tdd', cmds)).toBe(true)
+    expect(slashRunsTurn('/github:pr 12', cmds)).toBe(true)
+    expect(slashRunsTurn('/init', cmds)).toBe(true)
+    expect(slashRunsTurn('/clear', cmds)).toBe(false)
+    expect(slashRunsTurn('/compact', cmds)).toBe(false)
+    expect(slashRunsTurn('/cache settings', cmds)).toBe(false)
+    expect(slashRunsTurn('/nincsilyen', cmds)).toBe(false)
   })
 
   test('the guard button steps refuse, warn, off and round', () => {

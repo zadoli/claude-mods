@@ -4,6 +4,9 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.20.0 — 2026-12-03
+- The cold-cache guard also asks before a slash command that runs a model turn: your own skills and commands (`/teletal`), MCP prompts, plugin skills (`/plugin:skill`) and the built-ins that are skills or prompts (`/init`, `/code-review`, `/loop`, ...). `/clear`, `/compact`, the other built-ins and the mods' own commands (`/cache`, `/keepwarm`) still pass. `/clear, then send` and `/compact, then send` send the slash line again after them.
+
 ### 0.19.1 — 2026-12-03
 - The status record is written again on Claude Code 2.1.335+, which refuses `/proc/self/stat` to mods (`UNHELD`): the pid now falls back to the `~/.claude/sessions/<pid>.json` record that carries this conversation's `sessionId`, looked up again on each write until found.
 - Keepwarm no longer stops after a restart. A restarted or resumed process has nothing to fork until a turn has run (`nothing-to-fork`); the window and its store keys now stay, the band says `waiting for a turn`, and pinging resumes after the next message.

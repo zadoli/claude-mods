@@ -562,3 +562,25 @@ export function pidOfSessionRecord(text: string, id: string): number | null {
     return null
   }
 }
+
+/** built-in commands that run a model turn (the rest are local: /clear, /compact, /model, /config, ...) */
+// (the built-in skills of 2.1.335 among them, from $.command.list(); a new one passes until it is added here)
+const MODEL_BUILTINS = new Set([
+  'init', 'review', 'security-review', 'code-review', 'simplify', 'batch', 'debug', 'verify', 'insights',
+  'design', 'dataviz', 'update-config', 'keybindings-help', 'fewer-permission-prompts', 'claude-approvals',
+  'claude-api', 'loop', 'schedule', 'run', 'run-skill-generator', 'plugin-authoring', 'team-onboarding',
+])
+
+/**
+ * Whether a slash line runs a model turn, so the cold-cache guard should ask first: a skill or command of the
+ * person's own (`user`) or an MCP prompt does, as does a plugin's skill (`plugin:skill`); a mod's own command
+ * (`/cache`, `/keepwarm`, no colon) and the built-ins do not, but for MODEL_BUILTINS. Unknown names pass.
+ */
+export function slashRunsTurn(text: string, commands: readonly { name: string; source: string }[]): boolean {
+  const name = /^\/(\S+)/.exec(text.trimStart())?.[1]
+  const info = name ? commands.find(c => c.name === name) : undefined
+  if (!info) return false
+  if (info.source === 'user' || info.source === 'mcp') return true
+  if (info.source === 'plugin') return info.name.includes(':')
+  return info.source === 'builtin' && MODEL_BUILTINS.has(info.name)
+}

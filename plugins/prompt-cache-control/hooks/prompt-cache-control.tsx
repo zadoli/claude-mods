@@ -74,6 +74,7 @@ import {
   statusRecord,
   pidOfStat,
   pidOfSessionRecord,
+  slashRunsTurn,
 } from './cache.ts'
 import type { Account, Advice, CacheEnv, GuardChoice, GuardMode, Sample, Toggles, Ttl } from './cache.ts'
 
@@ -1334,12 +1335,14 @@ export const register: Register = (on, options) => {
 
   // a message to a cold cache: a question with its price (guard: ask), refused once with its price (refuse), or sent with the price logged (warn)
   on('prompt.submit', async ($, e, next) => {
-    if (e.origin.kind === 'plugin' || typeof e.text !== 'string' || e.text.trimStart().startsWith('/')) return next(e)
+    if (e.origin.kind === 'plugin' || typeof e.text !== 'string') return next(e)
     const now = Date.now()
     const last = samples[samples.length - 1]
     if (!last) return next(e)
     const verdict = guardVerdict({ mode: guard, coldAt: coldSince(now), tokens: promptTokens(last), minTokens: policy.compactAtTokens, startedAt: last.startedAt, ackedAt })
     if (verdict === 'pass') return next(e)
+    // a slash line is guarded only when it runs a model turn (a skill such as /teletal), not /clear, /compact or /cache
+    if (e.text.trimStart().startsWith('/') && !slashRunsTurn(e.text, await $.command.list().catch(() => []))) return next(e)
     if (verdict === 'ask') {
       const text = e.text
       const def = guardDefault
