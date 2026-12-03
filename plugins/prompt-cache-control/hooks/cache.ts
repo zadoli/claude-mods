@@ -344,8 +344,19 @@ export function observeTtl(prev: Sample | undefined, cur: Sample, known: Ttl | u
 export type GuardMode = 'ask' | 'refuse' | 'warn' | 'off'
 
 /** what the settings pane turns on or off; the plugin's options give the defaults */
-export type Toggles = { band: boolean; breakdown: boolean; status: boolean; limit: boolean; toast: boolean; autoKeepwarm: boolean; renewKeepwarm: boolean; guard: GuardMode }
-export const TOGGLE_KEYS = ['band', 'breakdown', 'status', 'limit', 'toast', 'autoKeepwarm', 'renewKeepwarm', 'guard'] as const
+export type Toggles = { band: boolean; breakdown: boolean; status: boolean; limit: boolean; toast: boolean; autoKeepwarm: boolean; renewKeepwarm: boolean; guard: GuardMode; guardDefault: GuardChoice }
+export const TOGGLE_KEYS = ['band', 'breakdown', 'status', 'limit', 'toast', 'autoKeepwarm', 'renewKeepwarm', 'guard', 'guardDefault'] as const
+
+/** what the guard's question offers: /clear then send, /compact then send, send anyway, cancel */
+export type GuardChoice = 'clear' | 'compact' | 'send' | 'cancel'
+export const GUARD_CHOICES: readonly GuardChoice[] = ['clear', 'compact', 'send', 'cancel']
+const isGuardChoice = (v: unknown): v is GuardChoice => (GUARD_CHOICES as readonly unknown[]).includes(v)
+
+/** the question's options in order: the default first (preselected), the rest as GUARD_CHOICES lists them */
+export const guardOrder = (def: GuardChoice): GuardChoice[] => [def, ...GUARD_CHOICES.filter(c => c !== def)]
+
+/** the next default choice, as the settings pane's button steps through them */
+export const nextGuardDefault = (c: GuardChoice): GuardChoice => GUARD_CHOICES[(GUARD_CHOICES.indexOf(c) + 1) % GUARD_CHOICES.length] ?? 'clear'
 
 /** the toggles from the plugin's options, as each option's own default reads them */
 export function togglesOf(o: Record<string, unknown>): Toggles {
@@ -358,6 +369,7 @@ export function togglesOf(o: Record<string, unknown>): Toggles {
     autoKeepwarm: o.autoKeepwarm === true,
     renewKeepwarm: o.renewKeepwarm === true,
     guard: o.guard === 'refuse' || o.guard === 'warn' || o.guard === 'off' ? o.guard : 'ask',
+    guardDefault: isGuardChoice(o.guardDefault) ? o.guardDefault : 'clear',
   }
 }
 
@@ -369,6 +381,8 @@ export function mergeToggles(base: Toggles, stored: unknown): Toggles {
   for (const k of TOGGLE_KEYS) {
     if (k === 'guard') {
       if (v.guard === 'ask' || v.guard === 'refuse' || v.guard === 'warn' || v.guard === 'off') out.guard = v.guard
+    } else if (k === 'guardDefault') {
+      if (isGuardChoice(v.guardDefault)) out.guardDefault = v.guardDefault
     } else if (typeof v[k] === 'boolean') out[k] = v[k] as boolean
   }
   return out
@@ -382,7 +396,7 @@ export const nextGuard = (g: GuardMode): GuardMode => (g === 'ask' ? 'refuse' : 
  * the last request's cache lapsed (undefined while warm), `minTokens` the prompt size below which a
  * cold write is cheap enough to just send (compactAtTokens, as in `advise`), `startedAt` that
  * request's start, `ackedAt` the request a previous refusal was for. `ask` asks the
- * person (send / clear then send / cancel); when nobody answers it refuses once as `refuse`.
+ * person (clear, compact or send, the default first, or cancel); when nobody answers it refuses once as `refuse`.
  */
 export function guardVerdict(g: { mode: GuardMode; coldAt: number | undefined; tokens: number; minTokens: number; startedAt: number; ackedAt: number }): 'pass' | 'ask' | 'warn' | 'drop' | 'resend' {
   if (g.mode === 'off' || g.coldAt === undefined || g.tokens < g.minTokens) return 'pass'

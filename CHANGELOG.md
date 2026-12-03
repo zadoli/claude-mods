@@ -4,6 +4,11 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.19.0 — 2026-12-03
+- Cold-cache guard (`ask`): a fourth answer, `/compact, then send`, compacts the conversation and sends the message after the summary.
+- New `guardDefault` option (also in `/cache settings`): which answer the question offers first, preselected so Enter picks it: `clear` (the new default), `compact`, `send` or `cancel`. The others follow in that order.
+- The costly answers are marked with their price in the question: `Send anyway (💸 costly ≈ $…)` re-writes the cache, `/compact, then send (💸 costly ≈ $…)` reads the whole conversation once uncached. The settings pane marks a costly default too.
+
 ### 0.18.0 — 2026-12-01
 - `renewKeepwarm` option (also in `/cache settings`): each message restarts the running keepwarm window at its own length, so a 6-hour window ends only after 6 hours without a message instead of 6 hours after it opened. Off by default.
 

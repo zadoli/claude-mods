@@ -69,10 +69,12 @@ import {
   togglesOf,
   mergeToggles,
   nextGuard,
+  nextGuardDefault,
+  guardOrder,
   statusRecord,
   pidOfStat,
 } from './cache.ts'
-import type { Account, Advice, CacheEnv, GuardMode, Sample, Toggles, Ttl } from './cache.ts'
+import type { Account, Advice, CacheEnv, GuardChoice, GuardMode, Sample, Toggles, Ttl } from './cache.ts'
 
 const PANE = 'cache'
 const SETTINGS_PANE = 'cache-settings'
@@ -549,9 +551,32 @@ function guardText(now: number): string {
 
 let ackedAt = 0
 
-const GUARD_SEND = 'Send anyway'
-const GUARD_CLEAR = '/clear, then send'
-const GUARD_CANCEL = 'Cancel'
+/** the guard question's labels; the default one gets ` (default)` and goes first */
+const GUARD_LABEL: Record<GuardChoice, string> = {
+  clear: '/clear, then send',
+  compact: '/compact, then send',
+  send: 'Send anyway',
+  cancel: 'Cancel',
+}
+/** the answers that pay for the whole prompt again: send re-writes the cache, compact reads it all once uncached */
+const GUARD_COSTLY: ReadonlySet<GuardChoice> = new Set(['send', 'compact'])
+/** what each costly answer pays, in $ (null: the model's price is unknown) */
+function guardCosts(): Partial<Record<GuardChoice, number | null>> {
+  const { tokens, cold } = coldPrice()
+  const last = samples[samples.length - 1]
+  const price = priceOf(last?.model ?? '')
+  // a compaction reads the conversation as plain input: half the 1h write price (the summary it writes is small)
+  return { send: cold, compact: price ? (tokens * price[1]) / 2 / 1e6 : null }
+}
+function guardLabel(c: GuardChoice, def: GuardChoice, costs: Partial<Record<GuardChoice, number | null>>): string {
+  const notes: string[] = []
+  if (c === def) notes.push('default')
+  if (GUARD_COSTLY.has(c)) {
+    const usd = costs[c]
+    notes.push(usd == null ? '💸 costly' : `💸 costly ≈ ${fmtUsd(usd)}`)
+  }
+  return notes.length ? `${GUARD_LABEL[c]} (${notes.join(', ')})` : GUARD_LABEL[c]
+}
 
 // ---- experimental: list price as a share of the 5-hour plan window. The engine
 // reports the window's percentUsed but not its size, so this session's spend at
@@ -709,6 +734,7 @@ export const register: Register = (on, options) => {
   let renewWarm = false
   let wantToast = true
   let guard: GuardMode = 'ask'
+  let guardDefault: GuardChoice = 'clear'
   const applyToggles = (t: Toggles) => {
     toggles = t
     showBand = t.band
@@ -719,6 +745,7 @@ export const register: Register = (on, options) => {
     renewWarm = t.renewKeepwarm
     wantToast = t.toast
     guard = t.guard
+    guardDefault = t.guardDefault
   }
   applyToggles(fromOptions)
   /** the entry under the prompt: the cache's short line and/or the 5-hour window */
@@ -1227,7 +1254,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
     if (e.requestId !== SETTINGS_PANE) return next(e)
     const { Box, Text, Button } = $.ui.resolve(e)
-    const flags: [Exclude<keyof Toggles, 'guard'>, string][] = [
+    const flags: [Exclude<keyof Toggles, 'guard' | 'guardDefault'>, string][] = [
       ['band', 'band above the prompt'],
       ['breakdown', 'read / wrote / new tokens in the band'],
       ['status', 'hit rate and countdown under the prompt'],
@@ -1257,8 +1284,16 @@ export const register: Register = (on, options) => {
               void saveToggles($, t, choose(t))
             }} />
           <Text dimColor={toggles.guard === 'off'}>
-            {`cold-cache guard (${toggles.guard === 'ask' ? 'asks: send, clear then send, or cancel' : toggles.guard === 'refuse' ? 'refuses the first send' : toggles.guard === 'warn' ? 'sends, logs the price' : 'does nothing'})`}
+            {`cold-cache guard (${toggles.guard === 'ask' ? 'asks: clear, compact or send, or cancel' : toggles.guard === 'refuse' ? 'refuses the first send' : toggles.guard === 'warn' ? 'sends, logs the price' : 'does nothing'})`}
           </Text>
+        </Box>
+        <Box key="row:guardDefault" flexDirection="row" columnGap={1}>
+          <Button key="guardDefault" label={toggles.guardDefault} variant={toggles.guard === 'ask' ? 'primary' : 'secondary'}
+            onPress={() => {
+              const t = { ...toggles, guardDefault: nextGuardDefault(toggles.guardDefault) }
+              void saveToggles($, t, choose(t))
+            }} />
+          <Text dimColor={toggles.guard !== 'ask'}>{`guard's default answer, first in its question (${GUARD_LABEL[toggles.guardDefault]}${GUARD_COSTLY.has(toggles.guardDefault) ? ', 💸 costly: pays for the whole prompt again' : ''})`}</Text>
         </Box>
         <Box key="foot" flexDirection="row" columnGap={2}>
           {changed ? <Button key="reset" label="reset to options" onPress={() => void saveToggles($, undefined, choose(undefined))} /> : null}
@@ -1278,28 +1313,37 @@ export const register: Register = (on, options) => {
     if (verdict === 'pass') return next(e)
     if (verdict === 'ask') {
       const text = e.text
-      const pick = await $.ui
-        .ask(`Cold cache: ${guardText(now)} What now?`, { header: 'Cold cache', options: [GUARD_SEND, GUARD_CLEAR, GUARD_CANCEL] })
+      const def = guardDefault
+      const order = guardOrder(def)
+      const labels = order.map(c => guardLabel(c, def, guardCosts()))
+      const answer = await $.ui
+        .ask(`Cold cache: ${guardText(now)} What now?`, { header: 'Cold cache', options: labels })
         .catch(() => undefined)
-      if (pick === GUARD_SEND) {
+      const pick = answer === undefined ? undefined : order[labels.indexOf(answer)]
+      if (pick === 'send') {
         coldWritePending = true
         return next(e)
       }
-      if (pick === GUARD_CLEAR) {
+      if (pick === 'clear' || pick === 'compact') {
+        const command = pick
         // not from inside this hook: command.run refuses a call the held prompt.submit would wait on.
-        // A timer runs it after the drop: /clear, then the message goes to the fresh conversation.
+        // A timer runs it after the drop: /clear or /compact, then the message goes to the new conversation.
         $.clock.after(300, () => {
           void (async () => {
             // the terminal keeps a dropped prompt in the box: empty it, or it would be sent twice
             const box = await $.prompt.read()
             if (box.text.trim() === text.trim()) await $.prompt.fill({ text: '' }).catch(() => undefined)
-            await $.command.run({ command: 'clear' })
+            await $.command.run({ command })
             await $.prompt.submit({ text, asUser: true })
-          })().catch(err => $.ui.log(`prompt-cache-control: /clear then send failed (${String(err)}); your message was: ${text}`))
+          })().catch(err => $.ui.log(`prompt-cache-control: /${command} then send failed (${String(err)}); your message was: ${text}`))
         })
-        return { drop: 'prompt-cache-control: /clear first, then your message goes to the fresh conversation.' }
+        return {
+          drop: command === 'clear'
+            ? 'prompt-cache-control: /clear first, then your message goes to the fresh conversation.'
+            : 'prompt-cache-control: /compact first (it reads the whole conversation once, uncached), then your message goes after the summary.',
+        }
       }
-      if (pick === undefined) {
+      if (answer === undefined) {
         // nobody answered (dismissed, or no one to ask): refuse once, as the refuse mode does
         ackedAt = last.startedAt
         return { drop: `prompt-cache-control: ${guardText(now)} Send it again to pay it, or /clear and start from a note.` }

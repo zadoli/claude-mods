@@ -28,6 +28,8 @@ import {
   togglesOf,
   mergeToggles,
   nextGuard,
+  nextGuardDefault,
+  guardOrder,
   statusRecord,
   pidOfStat,
 } from '../hooks/cache.ts'
@@ -727,7 +729,7 @@ describe('plan window estimate (experimental)', () => {
 
 describe('settings toggles', () => {
   test('the options give the defaults, as each option reads them', () => {
-    expect(togglesOf({})).toEqual({ band: true, breakdown: true, status: false, limit: true, toast: true, autoKeepwarm: false, renewKeepwarm: false, guard: 'ask' })
+    expect(togglesOf({})).toEqual({ band: true, breakdown: true, status: false, limit: true, toast: true, autoKeepwarm: false, renewKeepwarm: false, guard: 'ask', guardDefault: 'clear' })
     expect(togglesOf({ band: false, status: true, guard: 'warn' })).toMatchObject({ band: false, status: true, guard: 'warn' })
   })
 
@@ -736,6 +738,17 @@ describe('settings toggles', () => {
     expect(mergeToggles(base, undefined)).toEqual(base)
     expect(mergeToggles(base, { band: false, limit: 'no', guard: 'off', extra: 1 })).toEqual({ ...base, band: false, guard: 'off' })
     expect(mergeToggles(base, { guard: 'loud' }).guard).toBe(base.guard)
+  })
+
+  test('guardDefault: the option or the store picks the first answer; a wrong value keeps clear', () => {
+    expect(togglesOf({ guardDefault: 'compact' }).guardDefault).toBe('compact')
+    expect(togglesOf({ guardDefault: 'nope' }).guardDefault).toBe('clear')
+    expect(mergeToggles(togglesOf({}), { guardDefault: 'send' }).guardDefault).toBe('send')
+    expect(mergeToggles(togglesOf({ guardDefault: 'cancel' }), { guardDefault: 1 }).guardDefault).toBe('cancel')
+    expect(guardOrder('compact')).toEqual(['compact', 'clear', 'send', 'cancel'])
+    expect(guardOrder('clear')).toEqual(['clear', 'compact', 'send', 'cancel'])
+    expect(nextGuardDefault('clear')).toBe('compact')
+    expect(nextGuardDefault('cancel')).toBe('clear')
   })
 
   test('the guard button steps refuse, warn, off and round', () => {

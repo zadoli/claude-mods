@@ -46,7 +46,8 @@ In `~/.claude/settings.json` (the key is `<plugin>@zadoli-mods` when installed f
 - `autoKeepwarm`: start a 6-hour keepwarm window with each message when none is running (off by default; `/keepwarm off` keeps it off for the session).
 - `renewKeepwarm`: each message restarts the running keepwarm window at its own length, so it ends only after that long without a message (off by default: the window ends a fixed time after it opened).
 - `limit`: the 5-hour plan window under the prompt, `5h 42% · reset 2h13m` (on by default; only on a Claude subscription).
-- `guard`: `refuse` (stop a cold send once), `warn` (send and log the price), `off`.
+- `guard`: `ask` (default: asks to `/clear` then send, `/compact` then send, send anyway, or cancel, `guardDefault` preselected), `refuse` (stop a cold send once), `warn` (send and log the price), `off`.
+- `guardDefault`: the guard's preselected answer, `clear` (default), `compact`, `send` or `cancel`. Pick `compact` or `send` where losing the context hurts, e.g. a session that has to hand off later.
 - also `warnSeconds`, `compactAtTokens`, `band`, `toast` (see the plugin's `plugin.json`).
 
 ## Develop
