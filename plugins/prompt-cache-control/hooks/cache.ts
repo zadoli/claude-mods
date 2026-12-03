@@ -552,3 +552,13 @@ export function pidOfStat(text: string): number | null {
   const n = Number(/^(\d+) /.exec(text)?.[1])
   return Number.isInteger(n) && n > 0 ? n : null
 }
+
+/** the pid in a ~/.claude/sessions/<pid>.json record whose sessionId is `id`; null for another session's or one that does not parse */
+export function pidOfSessionRecord(text: string, id: string): number | null {
+  try {
+    const r = JSON.parse(text) as { pid?: unknown; sessionId?: unknown }
+    return r.sessionId === id && typeof r.pid === 'number' && Number.isInteger(r.pid) && r.pid > 0 ? r.pid : null
+  } catch {
+    return null
+  }
+}

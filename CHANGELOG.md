@@ -4,6 +4,11 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.19.1 — 2026-12-03
+- The status record is written again on Claude Code 2.1.335+, which refuses `/proc/self/stat` to mods (`UNHELD`): the pid now falls back to the `~/.claude/sessions/<pid>.json` record that carries this conversation's `sessionId`, looked up again on each write until found.
+- Keepwarm no longer stops after a restart. A restarted or resumed process has nothing to fork until a turn has run (`nothing-to-fork`); the window and its store keys now stay, the band says `waiting for a turn`, and pinging resumes after the next message.
+- A repeated `session.start` (Claude Code 2.1.335 may run it again for a late-loaded plugin) can no longer leave two ping timers: `arm()` disarms again after its await.
+
 ### 0.19.0 — 2026-12-03
 - Cold-cache guard (`ask`): a fourth answer, `/compact, then send`, compacts the conversation and sends the message after the summary.
 - New `guardDefault` option (also in `/cache settings`): which answer the question offers first, preselected so Enter picks it: `clear` (the new default), `compact`, `send` or `cancel`. The others follow in that order.

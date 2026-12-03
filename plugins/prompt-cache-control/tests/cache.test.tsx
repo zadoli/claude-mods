@@ -32,6 +32,7 @@ import {
   guardOrder,
   statusRecord,
   pidOfStat,
+  pidOfSessionRecord,
 } from '../hooks/cache.ts'
 import type { Policy, Sample } from '../hooks/cache.ts'
 import type { Engine } from 'claude-code/testing'
@@ -347,6 +348,33 @@ describe('the band', () => {
     const ui = await band($)
     expect(await ui.find({ type: 'Text', text: /ping 1[45]m/ })).toBeDefined()
     await ui.unmount()
+  })
+
+  test('a restarted process that has nothing to fork keeps the window and waits for a turn', async ($, on) => {
+    const calls: Calls = { status: [], logs: [] }
+    fakeEngine(on, {}, calls, undefined, [{ kind: 'five_hour', percentUsed: 10 }])
+    // the first timer (the due ping) fires at once, later ones wait
+    let timers = 0
+    on('clock.after', () => (++timers === 1 ? { value: undefined } : new Promise(() => {})) as never)
+    let forks = 0
+    on('model.fork', () => (forks++, { value: { isAnswered: false, reason: 'nothing-to-fork' } }) as never)
+    const now = Date.now()
+    const store = memStore(on, new Map<string, unknown>([
+      ['keepwarm.deadline:s1', now + 3 * 3600_000],
+      ['keepwarm.start:s1', now - 3 * 3600_000],
+      // the last request 55 minutes ago on the 1h cache: the ping is due, the cache still warm
+      ['samples:s1', { at: now, samples: [{ turnId: 't0', index: 0, model: 'claude-sonnet-5-5', startedAt: now - 55 * 60_000, read: 80_000, write: 100, fresh: 300, output: 5 }] }],
+    ]))
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+    // clock.after returned at once, so its callback, the ping, has run
+    await new Promise(r => setTimeout(r, 50))
+    expect(forks).toBe(1)
+    expect(store.get('keepwarm.deadline:s1')).toBe(now + 3 * 3600_000)
+    const ui = await band($)
+    expect(await ui.find({ type: 'Text', text: /waiting for a turn/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /stopped/ })).toBeUndefined()
+    await ui.unmount()
+    expect(timers).toBeGreaterThan(1)
   })
 
   test('a window opened on an already cold cache missed no ping', async ($, on) => {
@@ -854,5 +882,13 @@ describe('status record', () => {
   test('the pid comes from /proc/self/stat', () => {
     expect(pidOfStat('1099859 (claude) S 1 2 3')).toBe(1099859)
     expect(pidOfStat('')).toBe(null)
+  })
+
+  test('the pid comes from the session record that carries this conversation', () => {
+    const rec = JSON.stringify({ pid: 100528, sessionId: 'a05c', cwd: '/repo' })
+    expect(pidOfSessionRecord(rec, 'a05c')).toBe(100528)
+    expect(pidOfSessionRecord(rec, 'other')).toBe(null)
+    expect(pidOfSessionRecord('{', 'a05c')).toBe(null)
+    expect(pidOfSessionRecord(JSON.stringify({ pid: '1', sessionId: 'a05c' }), 'a05c')).toBe(null)
   })
 })

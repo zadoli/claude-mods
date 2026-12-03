@@ -10,7 +10,9 @@ the transcript, so this record is the only place they show.
 
 **Where:** `~/.local/state/prompt-cache-control/<pid>.json`, one file per
 Claude Code process. `<pid>` is the `claude` process's own pid (read from
-`/proc/self/stat`, so Linux only), the same as the name of
+`/proc/self/stat`, or where Claude Code 2.1.335+ refuses that, from the
+`~/.claude/sessions/<pid>.json` record carrying this conversation's `sessionId`;
+Linux only), the same as the name of
 `~/.claude/sessions/<pid>.json`.
 
 **When:** rewritten whole (one JSON object, one line) after every main-loop

@@ -73,6 +73,7 @@ import {
   guardOrder,
   statusRecord,
   pidOfStat,
+  pidOfSessionRecord,
 } from './cache.ts'
 import type { Account, Advice, CacheEnv, GuardChoice, GuardMode, Sample, Toggles, Ttl } from './cache.ts'
 
@@ -259,6 +260,10 @@ let always = false
 // ponytail: in memory, a plugin reload or a restarted process lets autoKeepwarm start it again
 let userOff = false // /keepwarm off or the pane's stop: autoKeepwarm leaves it off until it is started by hand
 let compacted = false
+// $.model.fork answered nothing-to-fork: a restarted or resumed process holds no snapshot until a turn has run,
+// so keepwarm waits for one instead of stopping (the window and its store keys stay)
+let needTurn = false
+const waitsForTurn = () => compacted || needTurn
 let stopped: string | null = null
 let lastPing: Ping | null = null
 /** keepwarm pings in the current window, counted from the samples (they survive a restart with them) */
@@ -273,7 +278,7 @@ const isCold = (now: number) => lastAt() > 0 && now - lastAt() >= ttlMs(ttl)
 
 /** the cache went cold inside a running window without a ping: the ping's time, which the process slept through */
 function missedAt(now: number): number | undefined {
-  if (!deadline || !lastAt() || compacted || !isCold(now)) return undefined
+  if (!deadline || !lastAt() || waitsForTurn() || !isCold(now)) return undefined
   const due = lastAt() + period()
   return lastAt() + ttlMs(ttl) > windowStart && due < deadline ? due : undefined
 }
@@ -285,7 +290,7 @@ function keepwarmStatus(now: number): { text: string; stopped: boolean } | undef
   if (stopped) return { text: `keepwarm stopped: ${stopped}`, stopped: true }
   if (!deadline || now >= deadline) return undefined
   const missed = missedAt(now)
-  const next = !lastAt() || compacted ? 'waiting for a turn'
+  const next = !lastAt() || waitsForTurn() ? 'waiting for a turn'
     : missed ? `cold, missed the ${fmtTime(missed)} ping`
     : isCold(now) ? 'cold'
     : `ping ${fmtDuration(lastAt() + period() - now)}`
@@ -299,7 +304,7 @@ function keepwarmInfo(now: number) {
   const on = !!deadline && now < deadline
   const missed = on ? missedAt(now) : undefined
   const next = !on ? undefined
-    : !lastAt() || compacted ? 'after the next turn'
+    : !lastAt() || waitsForTurn() ? 'after the next turn'
     : missed ? `cold: missed the ${fmtTime(missed)} ping, after the next turn`
     : isCold(now) ? 'cold, after the next turn'
     : `in ${fmtDuration(lastAt() + period() - now)}`
@@ -387,11 +392,13 @@ async function stop($: EngineInterface, why: string | null, forgetAlways = false
 async function arm($: EngineInterface) {
   disarm()
   await writeStatus($)
+  // a second arm() may have run during the await (a repeated session.start): keep one timer
+  disarm()
   if (!deadline) return
   const now = Date.now()
   if (now >= deadline) return stop($, null)
   // a cold or compacted cache is not pinged: the next turn writes it anew, then pinging resumes
-  if (lastAt() && !compacted && !isCold(now)) {
+  if (lastAt() && !waitsForTurn() && !isCold(now)) {
     const delay = Math.min(deadline - now, lastAt() + ttlMs(ttl) - now, Math.max(1000, lastAt() + period() - now))
     pending = $.clock.after(delay, () => void ping($))
   } else {
@@ -419,9 +426,12 @@ async function ping($: EngineInterface) {
   } catch (err) {
     return stop($, `the ping failed, ${err instanceof Error ? err.message : String(err)}`)
   }
+  if (reply.isAnswered === false && reply.reason === 'nothing-to-fork') {
+    needTurn = true
+    return arm($)
+  }
   if (reply.isAnswered === false) {
-    const reason = reply.reason === 'nothing-to-fork' ? 'no conversation to warm yet'
-      : reply.reason === 'api-error' ? `the API call failed${reply.status === null ? '' : ` (${reply.status})`}`
+    const reason = reply.reason === 'api-error' ? `the API call failed${reply.status === null ? '' : ` (${reply.status})`}`
       : reply.reason === 'aborted' ? 'the ping was interrupted'
       : 'the ping returned no text'
     return stop($, reason)
@@ -482,6 +492,7 @@ function statusLine(now: number): string | undefined {
   const missed = missedAt(now)
   const next = !lastAt() ? ' · waiting for the first turn'
     : compacted ? ' · waiting for the first turn after compaction'
+    : needTurn ? ' · waiting for a turn: after a restart Claude Code has nothing to ping until one has run'
     : missed ? ` · cold now: the ${fmtTime(missed)} ping was missed (Claude Code was not running or the computer slept), first ping ${fmtDuration(period())} after the next turn`
     : isCold(now) ? ` · cold now, first ping ${fmtDuration(period())} after the next turn`
     : ` · ping in ${fmtDuration(lastAt() + period() - now)}`
@@ -662,15 +673,33 @@ const sessionsText = () => `${activeSessions} active session${activeSessions ===
 let pid: number | null = null
 let statusPath = ''
 
+/** ~/.claude/sessions/<pid>.json carries the conversation's id: the one that carries ours is this process */
+async function pidFromSessions($: EngineInterface, home: string): Promise<number | null> {
+  const id = await $.session.id().catch(() => '')
+  if (!id) return null
+  const dir = `${home}/.claude/sessions`
+  const entries = await $.fs.list(dir).catch(() => [])
+  for (const entry of entries) {
+    if (!/^\d+\.json$/.test(entry.name)) continue
+    const text = await $.fs.read(`${dir}/${entry.name}`).catch(() => '')
+    const n = pidOfSessionRecord(typeof text === 'string' ? text : '', id)
+    if (n) return n
+  }
+  return null
+}
+
 async function initStatus($: EngineInterface) {
   if (statusPath) return
   const home = await $.env.get('HOME').catch(() => undefined)
-  pid = pidOfStat(await $.fs.read('/proc/self/stat').catch(() => ''))
+  // 2.1.335 refuses /proc/self (UNHELD): then the session record whose sessionId is ours names the pid
+  pid = pidOfStat(await $.fs.read('/proc/self/stat').catch(() => '')) ?? (home ? await pidFromSessions($, home) : null)
   if (home && pid) statusPath = `${home}/.local/state/prompt-cache-control/${pid}.json`
 }
 
 /** best effort: a failed write must never take the meter down */
 async function writeStatus($: EngineInterface) {
+  // the session record may come after session.start: look again until the pid is known
+  if (!statusPath) await initStatus($).catch(() => undefined)
   if (!statusPath) return
   const now = Date.now()
   const usage = await $.session.usage().catch(() => undefined)
@@ -687,7 +716,7 @@ async function writeStatus($: EngineInterface) {
     windowStart,
     stopped,
     resumed,
-    waiting: !lastAt() || compacted || isCold(now),
+    waiting: !lastAt() || waitsForTurn() || isCold(now),
     engine: usage?.promptCache,
     rateLimits: usage?.rateLimits,
   })
@@ -1378,6 +1407,10 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     if (e.agentId) return r
     compacted = false
+    if (needTurn) {
+      needTurn = false
+      await arm($)
+    }
     if (e.usage) {
       const usd = usdOf(e.usage, e.usage.model || (samples[samples.length - 1]?.model ?? ''))
       if (usd != null) spentUsd += usd
