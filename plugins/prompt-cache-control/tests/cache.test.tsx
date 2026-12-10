@@ -848,6 +848,24 @@ describe('settings toggles', () => {
     expect(await shown()).toBe(true)
   })
 
+  test('/cache reads the idle compaction setting again, not only at session start', async ($, on) => {
+    const calls: Calls = { status: [], logs: [] }
+    fakeEngine(on, { HOME: '/h' }, calls)
+    const files: Record<string, string> = {
+      '/h/.claude.json': JSON.stringify({ cachedGrowthBookFeatures: { tengu_sunny_locket: { mode: 'compact' } } }),
+      '/h/.claude/settings.json': '{}',
+    }
+    on('fs.read', ($, e) => {
+      const f = files[(e as { path: string }).path]
+      return (f === undefined ? Promise.reject(new Error('ENOENT')) : { value: f }) as never
+    })
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+    const text = async () => ((await $.command.run({ command: 'cache', args: 'text' } as never)) as { text: string }).text
+    expect(await text()).toMatch(/idle compact\s+ON/)
+    files['/h/.claude/settings.json'] = JSON.stringify({ idleCompaction: false })
+    expect(await text()).toMatch(/idle compact\s+off \(idleCompaction: false\)/)
+  })
+
   test('a stored choice applies at session start, over the options', async ($, on) => {
     const calls: Calls = { status: [], logs: [] }
     fakeEngine(on, {}, calls, undefined, [{ kind: 'five_hour', percentUsed: 42, resetsAt: new Date(Date.now() + 3600_000).toISOString() } as never])

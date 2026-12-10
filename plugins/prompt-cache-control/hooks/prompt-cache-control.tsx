@@ -1006,6 +1006,8 @@ export const register: Register = (on, options) => {
     }
     // nothing draws the pane under Remote Control: answer in text
     await refreshActive($).catch(() => undefined)
+    // the settings may have changed since session start (/reload-plugins does not run it again)
+    idle = await readIdleCompact($).catch(() => idle)
     const surfaces = await $.session.surfaces().catch(() => [])
     if (arg === 'text' || surfaces.length === 0) return { text: textSummary(Date.now()) }
     await openPane($)
@@ -1032,6 +1034,10 @@ export const register: Register = (on, options) => {
     if (e.element === 'settings') await openSettings($)
     if (e.element === 'kw-start') await startWindow($, DEFAULT_WINDOW_MS, 0)
     if (e.element === 'kw-stop') await stop($, null, true)
+    if (e.element === 'idle-reread') {
+      idle = await readIdleCompact($).catch(() => idle)
+      $.ui.invalidate('ui.render')
+    }
     return next(e)
   })
 
@@ -1218,7 +1224,8 @@ export const register: Register = (on, options) => {
           kwi.lastPing ? row('k:last', 'last ping', <Text key="v" bold>{sp(`${fmtTokens(kwi.lastPing.read)} read · ${fmtUsd(kwi.lastPing.usd)}`)}</Text>) : null,
           breakEven !== undefined ? row('k:be', 'break-even', <Text key="v" bold>{sp(`${breakEven} pings`)}</Text>,
             <Text key="s" dimColor>{sp(`= one cold write, ~${fmtDuration(breakEven * kwi.every)} idle`)}</Text>) : null,
-          idle ? row('k:idle', 'idle compact', <Text key="v" bold color={idle.on ? 'red' : undefined}>{sp(idle.text)}</Text>) : null,
+          idle ? row('k:idle', 'idle compact', <Text key="v" bold color={idle.on ? 'red' : undefined}>{sp(idle.text)}</Text>,
+            <Button key="idle-reread" label="re-read" onPress={() => {}} />) : null,
         ])}
 
         {section('cost', 'COST', [

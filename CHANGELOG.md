@@ -4,6 +4,9 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.20.2 — 2026-12-10
+- The `idle compact` row is read again on each `/cache`, and its `re-read` button reads it on demand: it was read only at session start, so `"idleCompaction": false` written mid-session showed only after a restart (`/reload-plugins` does not run session start again).
+
 ### 0.20.1 — 2026-12-10
 - The cold-cache guard no longer lets a cold write through on a session resumed weeks later. Each session start used to delete other sessions' saved requests after a week, so a conversation resumed after 15 days had none, and the guard, seeing no cache, passed a 310k-token cold write. Other sessions' saved requests are now trimmed to their last one after a week and dropped after a year: a resume still finds its last request, its size and time, and the guard asks.
 - The guard's question no longer marks its first answer `(default)`: the default is the first one, preselected.
