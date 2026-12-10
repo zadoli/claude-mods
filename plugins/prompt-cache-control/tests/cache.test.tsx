@@ -351,6 +351,28 @@ describe('the band', () => {
     await ui.unmount()
   })
 
+  test('other sessions keep their last request for a year, so the guard knows a resume weeks later is cold', { options: { guard: 'refuse' } }, async ($, on) => {
+    const calls: Calls = { status: [], logs: [] }
+    fakeEngine(on, {}, calls)
+    on('clock.after', () => ({ value: { cancel: () => {} } }) as never)
+    const now = Date.now()
+    const day = 24 * 3600_000
+    const req = (startedAt: number) => ({ turnId: 't1', index: 0, model: 'claude-sonnet-5-5', startedAt, read: 300_000, write: 100, fresh: 300, output: 5 })
+    const store = memStore(on, new Map<string, unknown>([
+      ['samples:fresh', { at: now - day, samples: [req(now - day - 2), req(now - day - 1)] }],
+      ['samples:week', { at: now - 10 * day, samples: [req(now - 10 * day - 2), req(now - 10 * day - 1)] }],
+      ['samples:ancient', { at: now - 400 * day, samples: [req(now - 400 * day)] }],
+      // this session's own, left 15 days ago and trimmed by another session meanwhile
+      ['samples:s1', { at: now - 15 * day, samples: [req(now - 15 * day)] }],
+    ]))
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+    expect((store.get('samples:fresh') as { samples: unknown[] }).samples).toHaveLength(2)
+    expect(store.get('samples:week')).toEqual({ at: now - 10 * day, samples: [req(now - 10 * day - 1)] })
+    expect(store.has('samples:ancient')).toBe(false)
+    const r = (await $.prompt.submit({ text: 'folytassuk', origin: { kind: 'user' } } as never)) as { drop?: string }
+    expect(r.drop).toMatch(/Send it again to pay it/)
+  })
+
   test('a restarted process that has nothing to fork keeps the window and waits for a turn', async ($, on) => {
     const calls: Calls = { status: [], logs: [] }
     fakeEngine(on, {}, calls, undefined, [{ kind: 'five_hour', percentUsed: 10 }])

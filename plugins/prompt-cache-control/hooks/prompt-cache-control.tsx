@@ -236,6 +236,8 @@ function fmtDuration(ms: number): string {
   const total = Math.max(0, Math.round(ms / 60000))
   const h = Math.floor(total / 60)
   const m = total % 60
+  // a resume after days: "15d", not "360h00m"
+  if (h >= 48) return `${Math.round(h / 24)}d`
   return h > 0 ? `${h}h${String(m).padStart(2, '0')}m` : `${m}m`
 }
 
@@ -563,7 +565,7 @@ function guardText(now: number): string {
 
 let ackedAt = 0
 
-/** the guard question's labels; the default one gets ` (default)` and goes first */
+/** the guard question's labels; the default one goes first, preselected */
 const GUARD_LABEL: Record<GuardChoice, string> = {
   clear: '/clear, then send',
   compact: '/compact, then send',
@@ -580,14 +582,10 @@ function guardCosts(): Partial<Record<GuardChoice, number | null>> {
   // a compaction reads the conversation as plain input: half the 1h write price (the summary it writes is small)
   return { send: cold, compact: price ? (tokens * price[1]) / 2 / 1e6 : null }
 }
-function guardLabel(c: GuardChoice, def: GuardChoice, costs: Partial<Record<GuardChoice, number | null>>): string {
-  const notes: string[] = []
-  if (c === def) notes.push('default')
-  if (GUARD_COSTLY.has(c)) {
-    const usd = costs[c]
-    notes.push(usd == null ? '💸 costly' : `💸 costly ≈ ${fmtUsd(usd)}`)
-  }
-  return notes.length ? `${GUARD_LABEL[c]} (${notes.join(', ')})` : GUARD_LABEL[c]
+function guardLabel(c: GuardChoice, costs: Partial<Record<GuardChoice, number | null>>): string {
+  if (!GUARD_COSTLY.has(c)) return GUARD_LABEL[c]
+  const usd = costs[c]
+  return `${GUARD_LABEL[c]} (${usd == null ? '💸 costly' : `💸 costly ≈ ${fmtUsd(usd)}`})`
 }
 
 // ---- experimental: list price as a share of the 5-hour plan window. The engine
@@ -728,7 +726,10 @@ async function writeStatus($: EngineInterface) {
 // with the module's variables zeroed: keep the latest requests in the store, under `samples:<sid>`
 const KEY_SAMPLES = 'samples'
 const SAVED = 30
-const SAVED_FOR_MS = 7 * 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+const SAVED_FOR_MS = 7 * DAY_MS
+// a session resumed after weeks needs its last request, or the guard sees no cache and lets a cold write through
+const LAST_FOR_MS = 365 * DAY_MS
 
 async function pushSample($: EngineInterface, sample: Sample) {
   samples.push(sample)
@@ -737,14 +738,15 @@ async function pushSample($: EngineInterface, sample: Sample) {
   await $.store.set(keyOf(KEY_SAMPLES), { at: Date.now(), samples: samples.slice(-SAVED) }).catch(() => undefined)
 }
 
-/** this session's saved requests; drops other sessions' older than a week */
+/** this session's saved requests; trims other sessions' older than a week to their last, drops them after a year */
 async function restoreSamples($: EngineInterface): Promise<Sample[]> {
   const now = Date.now()
   let mine: Sample[] = []
   for (const k of (await $.store.keys()).filter(k => k.startsWith(`${KEY_SAMPLES}:`))) {
     const v = (await $.store.get(k)) as { at?: number; samples?: Sample[] } | undefined
     if (k === keyOf(KEY_SAMPLES)) mine = Array.isArray(v?.samples) ? v.samples : []
-    else if (!v || typeof v.at !== 'number' || now - v.at > SAVED_FOR_MS) await $.store.delete(k)
+    else if (!v || typeof v.at !== 'number' || !Array.isArray(v.samples) || !v.samples.length || now - v.at > LAST_FOR_MS) await $.store.delete(k)
+    else if (now - v.at > SAVED_FOR_MS && v.samples.length > 1) await $.store.set(k, { at: v.at, samples: v.samples.slice(-1) })
   }
   return mine
 }
@@ -1345,9 +1347,8 @@ export const register: Register = (on, options) => {
     if (e.text.trimStart().startsWith('/') && !slashRunsTurn(e.text, await $.command.list().catch(() => []))) return next(e)
     if (verdict === 'ask') {
       const text = e.text
-      const def = guardDefault
-      const order = guardOrder(def)
-      const labels = order.map(c => guardLabel(c, def, guardCosts()))
+      const order = guardOrder(guardDefault)
+      const labels = order.map(c => guardLabel(c, guardCosts()))
       const answer = await $.ui
         .ask(`Cold cache: ${guardText(now)} What now?`, { header: 'Cold cache', options: labels })
         .catch(() => undefined)

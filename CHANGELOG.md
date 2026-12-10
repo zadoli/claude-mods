@@ -4,6 +4,11 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.20.1 — 2026-12-10
+- The cold-cache guard no longer lets a cold write through on a session resumed weeks later. Each session start used to delete other sessions' saved requests after a week, so a conversation resumed after 15 days had none, and the guard, seeing no cache, passed a 310k-token cold write. Other sessions' saved requests are now trimmed to their last one after a week and dropped after a year: a resume still finds its last request, its size and time, and the guard asks.
+- The guard's question no longer marks its first answer `(default)`: the default is the first one, preselected.
+- Durations of two days or more read in days (`15d`), not hours (`360h00m`).
+
 ### 0.20.0 — 2026-12-03
 - The cold-cache guard also asks before a slash command that runs a model turn: your own skills and commands (`/teletal`), MCP prompts, plugin skills (`/plugin:skill`) and the built-ins that are skills or prompts (`/init`, `/code-review`, `/loop`, ...). `/clear`, `/compact`, the other built-ins and the mods' own commands (`/cache`, `/keepwarm`) still pass. `/clear, then send` and `/compact, then send` send the slash line again after them.
 
