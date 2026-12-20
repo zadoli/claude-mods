@@ -4,6 +4,9 @@ Each plugin is versioned on its own (`plugins/<name>/.claude-plugin/plugin.json`
 
 ## prompt-cache-control
 
+### 0.21.0 — 2026-12-20
+- The cold-cache guard no longer stops a message nobody typed here (another session's message, a channel's, a task notification, a scheduled prompt) on a question nobody sees: it is sent and the price logged. A first body line `[cache: clear]`, `[cache: compact]` or `[cache: send]` before such a message picks `/clear` or `/compact` first (the message then goes on under the plugin's name, never as the user's) or a plain send; the line is taken out. Typed prompts keep the configured guard.
+
 ### 0.20.2 — 2026-12-10
 - The `idle compact` row is read again on each `/cache`, and its `re-read` button reads it on demand: it was read only at session start, so `"idleCompaction": false` written mid-session showed only after a restart (`/reload-plugins` does not run session start again).
 

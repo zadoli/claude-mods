@@ -398,6 +398,40 @@ export const nextGuard = (g: GuardMode): GuardMode => (g === 'ask' ? 'refuse' : 
  * request's start, `ackedAt` the request a previous refusal was for. `ask` asks the
  * person (clear, compact or send, the default first, or cancel); when nobody answers it refuses once as `refuse`.
  */
+/**
+ * Prompts nobody typed at this session: another session's message, a channel's,
+ * a task's or trigger's. The guard never asks on these (the question would wait
+ * with nobody to answer it); a human's prompt (composer, Remote Control bridge,
+ * SDK host) keeps the configured guard.
+ */
+export const AUTOMATED_ORIGINS: ReadonlySet<string> = new Set([
+  'peer', 'peer-send-message', 'channel', 'projects-relay', 'coordinator', 'observer', 'observer-activity',
+  'task-notification', 'scheduled-trigger', 'slack-ping', 'unclassified',
+])
+
+export type CacheDirective = 'clear' | 'compact' | 'send'
+
+const DIRECTIVE_RE = /^\s*\[cache:\s*(clear|compact|send)\s*\]\s*$/i
+// the frame a peer or channel delivery may carry around its body
+const ENVELOPE_RE = /^\s*(Another Claude session sent a message:|<\\?cross-session-message\b|<channel\b)/
+
+/**
+ * A `[cache: clear|compact|send]` line put before an automated message's body (its
+ * first line, after any delivery frame): the directive, and the text without that line.
+ */
+export function cacheDirective(text: string): { directive?: CacheDirective; text: string } {
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
+    if (!line.trim() || ENVELOPE_RE.test(line)) continue
+    const m = DIRECTIVE_RE.exec(line)
+    if (!m) return { text }
+    lines.splice(i, 1)
+    return { directive: m[1]!.toLowerCase() as CacheDirective, text: lines.join('\n') }
+  }
+  return { text }
+}
+
 export function guardVerdict(g: { mode: GuardMode; coldAt: number | undefined; tokens: number; minTokens: number; startedAt: number; ackedAt: number }): 'pass' | 'ask' | 'warn' | 'drop' | 'resend' {
   if (g.mode === 'off' || g.coldAt === undefined || g.tokens < g.minTokens) return 'pass'
   if (g.mode === 'warn') return 'warn'

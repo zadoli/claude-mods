@@ -34,6 +34,7 @@ import {
   pidOfStat,
   pidOfSessionRecord,
   slashRunsTurn,
+  cacheDirective,
 } from '../hooks/cache.ts'
 import type { Policy, Sample } from '../hooks/cache.ts'
 import type { Engine } from 'claude-code/testing'
@@ -370,6 +371,44 @@ describe('the band', () => {
     expect(store.get('samples:week')).toEqual({ at: now - 10 * day, samples: [req(now - 10 * day - 1)] })
     expect(store.has('samples:ancient')).toBe(false)
     const r = (await $.prompt.submit({ text: 'folytassuk', origin: { kind: 'user' } } as never)) as { drop?: string }
+    expect(r.drop).toMatch(/Send it again to pay it/)
+  })
+
+  const coldSetup = (on: On) => {
+    const calls: Calls = { status: [], logs: [] }
+    fakeEngine(on, {}, calls)
+    const timers: number[] = []
+    on('clock.after', ($, e) => (timers.push((e as { ms: number }).ms), { value: { cancel: () => {} } }) as never)
+    on('prompt.submit', ($, e) => ({ text: (e as { text: string }).text }) as never)
+    const now = Date.now()
+    memStore(on, new Map<string, unknown>([
+      ['samples:s1', { at: now - 2 * 3600_000, samples: [{ turnId: 't1', index: 0, model: 'claude-sonnet-5-5', startedAt: now - 2 * 3600_000, read: 300_000, write: 100, fresh: 300, output: 5 }] }],
+    ]))
+    return { calls, timers }
+  }
+
+  test("another session's message to a cold cache is sent without a question, the price logged", async ($, on) => {
+    const { calls } = coldSetup(on)
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+    const r = (await $.prompt.submit({ text: 'Another Claude session sent a message:\n[cache: send]\nszia', origin: { kind: 'peer' } } as never)) as { drop?: string; text?: string }
+    expect(r.drop).toBeUndefined()
+    expect(r.text).toBe('Another Claude session sent a message:\nszia')
+    expect(calls.logs.join('\n')).toMatch(/Sending the peer message anyway/)
+  })
+
+  test('a channel message with [cache: clear] is dropped, /clear runs, then it goes on', async ($, on) => {
+    const { timers } = coldSetup(on)
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+    const r = (await $.prompt.submit({ text: '<channel source="slack">\n[cache: clear]\nmi a helyzet?', origin: { kind: 'channel', server: 'slack' } } as never)) as { drop?: string }
+    expect(r.drop).toMatch(/\/clear first, as the message asked/)
+    expect(timers).toContain(300)
+  })
+
+  test("a typed prompt keeps the guard's question, and its [cache: …] line means nothing", async ($, on) => {
+    coldSetup(on)
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+    // nobody answers the question in a test: the guard refuses once, as it does unanswered
+    const r = (await $.prompt.submit({ text: '[cache: send]\nfolytassuk', origin: { kind: 'composer' } } as never)) as { drop?: string }
     expect(r.drop).toMatch(/Send it again to pay it/)
   })
 
@@ -800,6 +839,16 @@ describe('settings toggles', () => {
     expect(guardOrder('clear')).toEqual(['clear', 'compact', 'send', 'cancel'])
     expect(nextGuardDefault('clear')).toBe('compact')
     expect(nextGuardDefault('cancel')).toBe('clear')
+  })
+
+  test('cacheDirective reads the first body line, past a delivery frame, and takes it out', () => {
+    expect(cacheDirective('[cache: clear]\nmi a helyzet?')).toEqual({ directive: 'clear', text: 'mi a helyzet?' })
+    expect(cacheDirective('Another Claude session sent a message:\n<cross-session-message from="x">\n[Cache: Compact]\nszia\n</cross-session-message>')).toEqual({
+      directive: 'compact',
+      text: 'Another Claude session sent a message:\n<cross-session-message from="x">\nszia\n</cross-session-message>',
+    })
+    expect(cacheDirective('szia\n[cache: clear]')).toEqual({ text: 'szia\n[cache: clear]' })
+    expect(cacheDirective('[cache: nuke]\nszia')).toEqual({ text: '[cache: nuke]\nszia' })
   })
 
   test('the guard asks before a slash line only when it runs a model turn', () => {

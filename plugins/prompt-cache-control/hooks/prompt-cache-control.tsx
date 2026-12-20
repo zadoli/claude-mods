@@ -75,6 +75,8 @@ import {
   pidOfStat,
   pidOfSessionRecord,
   slashRunsTurn,
+  AUTOMATED_ORIGINS,
+  cacheDirective,
 } from './cache.ts'
 import type { Account, Advice, CacheEnv, GuardChoice, GuardMode, Sample, Toggles, Ttl } from './cache.ts'
 
@@ -751,6 +753,23 @@ async function restoreSamples($: EngineInterface): Promise<Sample[]> {
   return mine
 }
 
+/**
+ * /clear or /compact, then the message again: from a timer after the drop, since command.run refuses
+ * a call the held prompt.submit would wait on. A message nobody typed goes back under the plugin's
+ * name, never as the user's, so another session's words do not gain the user's authority.
+ */
+function commandThenSend($: EngineInterface, command: 'clear' | 'compact', text: string, asUser: boolean) {
+  $.clock.after(300, () => {
+    void (async () => {
+      // the terminal keeps a dropped prompt in the box: empty it, or it would be sent twice
+      const box = await $.prompt.read()
+      if (box.text.trim() === text.trim()) await $.prompt.fill({ text: '' }).catch(() => undefined)
+      await $.command.run({ command })
+      await $.prompt.submit({ text, asUser })
+    })().catch(err => $.ui.log(`prompt-cache-control: /${command} then send failed (${String(err)}); the message was: ${text}`))
+  })
+}
+
 export const register: Register = (on, options) => {
   const policy: Policy = {
     warnMs: positive(options.warnSeconds, 60) * 1000,
@@ -1345,11 +1364,26 @@ export const register: Register = (on, options) => {
   // a message to a cold cache: a question with its price (guard: ask), refused once with its price (refuse), or sent with the price logged (warn)
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind === 'plugin' || typeof e.text !== 'string') return next(e)
+    // a message nobody typed here: never a question nobody would see. A [cache: …] line before it says what to do
+    const automated = AUTOMATED_ORIGINS.has(e.origin.kind)
+    const parsed = automated ? cacheDirective(e.text) : { text: e.text }
+    const directive = 'directive' in parsed ? parsed.directive : undefined
+    if (directive) e = { ...e, text: parsed.text }
     const now = Date.now()
     const last = samples[samples.length - 1]
     if (!last) return next(e)
-    const verdict = guardVerdict({ mode: guard, coldAt: coldSince(now), tokens: promptTokens(last), minTokens: policy.compactAtTokens, startedAt: last.startedAt, ackedAt })
+    const verdict = guardVerdict({ mode: automated ? 'warn' : guard, coldAt: coldSince(now), tokens: promptTokens(last), minTokens: policy.compactAtTokens, startedAt: last.startedAt, ackedAt })
     if (verdict === 'pass') return next(e)
+    if (automated) {
+      if (directive === 'clear' || directive === 'compact') {
+        $.ui.log(`prompt-cache-control: ${guardText(now)} The ${e.origin.kind} message asked for /${directive} first; then it goes on.`)
+        commandThenSend($, directive, e.text, false)
+        return { drop: `prompt-cache-control: /${directive} first, as the message asked, then it goes on.` }
+      }
+      $.ui.log(`prompt-cache-control: ${guardText(now)} Sending the ${e.origin.kind} message anyway${directive === 'send' ? ', as it asked' : ''}; keepwarm will hold the cache for ${fmtDuration(AUTO_WARM_MS)} once it lands.`)
+      coldWritePending = true
+      return next(e)
+    }
     // a slash line is guarded only when it runs a model turn (a skill such as /teletal), not /clear, /compact or /cache
     if (e.text.trimStart().startsWith('/') && !slashRunsTurn(e.text, await $.command.list().catch(() => []))) return next(e)
     if (verdict === 'ask') {
@@ -1366,17 +1400,7 @@ export const register: Register = (on, options) => {
       }
       if (pick === 'clear' || pick === 'compact') {
         const command = pick
-        // not from inside this hook: command.run refuses a call the held prompt.submit would wait on.
-        // A timer runs it after the drop: /clear or /compact, then the message goes to the new conversation.
-        $.clock.after(300, () => {
-          void (async () => {
-            // the terminal keeps a dropped prompt in the box: empty it, or it would be sent twice
-            const box = await $.prompt.read()
-            if (box.text.trim() === text.trim()) await $.prompt.fill({ text: '' }).catch(() => undefined)
-            await $.command.run({ command })
-            await $.prompt.submit({ text, asUser: true })
-          })().catch(err => $.ui.log(`prompt-cache-control: /${command} then send failed (${String(err)}); your message was: ${text}`))
-        })
+        commandThenSend($, command, text, true)
         return {
           drop: command === 'clear'
             ? 'prompt-cache-control: /clear first, then your message goes to the fresh conversation.'

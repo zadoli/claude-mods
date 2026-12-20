@@ -48,6 +48,7 @@ In `~/.claude/settings.json` (the key is `<plugin>@zadoli-mods` when installed f
 - `limit`: the 5-hour plan window under the prompt, `5h 42% · reset 2h13m` (on by default; only on a Claude subscription).
 - `guard`: `ask` (default: asks to `/clear` then send, `/compact` then send, send anyway, or cancel, `guardDefault` preselected), `refuse` (stop a cold send once), `warn` (send and log the price), `off`.
 - `guardDefault`: the guard's preselected answer, `clear` (default), `compact`, `send` or `cancel`. Pick `compact` or `send` where losing the context hurts, e.g. a session that has to hand off later.
+- Messages nobody typed at the session (another session's `SendMessage`, a channel such as Slack, a task notification or a scheduled prompt) never get the guard's question, whatever `guard` says: on a cold cache they are sent and the price is logged. A first body line `[cache: clear]`, `[cache: compact]` or `[cache: send]` on such a message says what to do instead (the line is taken out): `/clear` or `/compact` first and then the message (re-sent under the plugin's name, not as the user's), or send. Typed prompts (terminal, Remote Control apps) keep the configured guard.
 - also `warnSeconds`, `compactAtTokens`, `band`, `toast` (see the plugin's `plugin.json`).
 
 ## Develop
